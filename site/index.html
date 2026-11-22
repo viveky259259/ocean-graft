@@ -1,0 +1,1638 @@
+<!doctype html>
+<html lang="en" data-mood="fork">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ocean-graft: Copy-on-write workspaces for parallel coding agents</title>
+  <meta name="description" content="Fork a warm repository with node_modules, .venv, .env, an isolated git branch, and a dedicated port in milliseconds. Standalone Rust CLI and MCP server for Claude Code, Codex, Cursor, Gemini CLI, and OpenCode.">
+  <link rel="canonical" href="https://viveky259259.github.io/ocean-graft/">
+  <link rel="alternate" type="text/markdown" href="./llms.txt" title="LLM summary (llms.txt)">
+  <link rel="alternate" type="text/markdown" href="./llms-full.txt" title="Complete LLM reference (llms-full.txt)">
+  <link rel="alternate" type="application/json" href="./mcp-server.json" title="MCP server manifest">
+  <meta property="article:modified_time" content="2026-11-23T00:00:00Z">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ocean-graft: Copy-on-write workspaces for parallel coding agents">
+  <meta property="og:description" content="Create warm copy-on-write agent workspaces in 13 ms with node_modules, .venv, .env, isolated git branches, checkpoints, pre-commit conflict detection, and wake-on-request previews.">
+  <meta property="og:url" content="https://viveky259259.github.io/ocean-graft/">
+  <link rel="stylesheet" href="./fonts.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ocean-graft",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Linux",
+    "softwareVersion": "0.2.1",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://viveky259259.github.io/ocean-graft/",
+    "codeRepository": "https://github.com/viveky259259/ocean-graft",
+    "downloadUrl": "https://github.com/viveky259259/ocean-graft/releases/tag/v0.2.1",
+    "description": "Copy-on-write session volumes for running coding agents in parallel. Standalone Rust CLI, JSON API, and MCP server for Claude Code, Codex, Cursor, Gemini CLI, and OpenCode.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "featureList": [
+      "APFS clonefile and Linux OverlayFS warm repository workspaces in milliseconds",
+      "Whole-state checkpoints and in-place rewind including node_modules and untracked files",
+      "Non-destructive pairwise conflict detection across uncommitted agent sessions",
+      "Daemonless flock job queue to cap parallel test suite RAM usage",
+      "On-demand wake-on-request TCP gateway for idle dev server previews",
+      "JSON-RPC 2.0 MCP server and Claude Code worktree hooks"
+    ]
+  }
+  </script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="ocean-graft home">
+      <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <rect x="3" y="3" width="22" height="22" rx="5" stroke-opacity=".35"/>
+        <circle cx="9.5" cy="14" r="2.5" fill="#e5a03c" stroke="none"/>
+        <path d="M12.2 14h3.3c1.6 0 2.3-1.2 2.3-3V9.5M15.5 14c1.6 0 2.3 1.2 2.3 3v1.5" stroke-linecap="round"/>
+        <circle cx="17.8" cy="8.2" r="2" fill="#47b863" stroke="none"/>
+        <circle cx="17.8" cy="19.8" r="2" fill="#5c95f5" stroke="none"/>
+      </svg>
+      <span>ocean-graft</span>
+      <span class="ver-tag">v0.2.1</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#workflow">Workflow</a>
+      <a href="#agents">Agents</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#architecture" class="hide-sm">Architecture</a>
+      <a href="#commands" class="hide-sm">Commands</a>
+      <a href="./for-agents.html" class="hide-sm">For AI agents</a>
+      <a href="https://github.com/viveky259259/ocean-graft" class="btn small ghost nav-cta" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <h1>Copy-on-write workspaces for parallel coding agents.</h1>
+      <p class="lede">
+        <code>ocean-graft init</code> builds your repository template once. Every <code>ocean-graft new</code> or <code>fork</code> clones a warm workspace with <code>node_modules</code>, <code>.venv</code>, <code>.env</code>, an isolated branch, and its own port block in roughly 13 ms.
+      </p>
+
+      <div class="install-box">
+        <div class="install-tabs" role="tablist" aria-label="Installation method">
+          <button class="install-tab" role="tab" aria-selected="true" aria-controls="panel-claude" id="tab-claude">Claude Code</button>
+          <button class="install-tab" role="tab" aria-selected="false" aria-controls="panel-agents" id="tab-agents">Codex, Cursor, Gemini, OpenCode</button>
+          <button class="install-tab" role="tab" aria-selected="false" aria-controls="panel-source" id="tab-source">Build from source</button>
+        </div>
+
+        <div class="install-panel" role="tabpanel" id="panel-claude" aria-labelledby="tab-claude">
+          <div class="install-cmd">
+            <pre id="cmd-claude">claude plugin install ocean-graft --marketplace viveky259259/ocean-graft</pre>
+            <button class="copy-btn" data-copy="cmd-claude" type="button">Copy</button>
+          </div>
+          <p class="install-note">Downloads the platform binary on first use and checks its SHA-256 against the bundled <code>release.txt</code>.</p>
+        </div>
+
+        <div class="install-panel" role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" hidden>
+          <div class="install-cmd">
+            <pre id="cmd-agents">curl -fsSL https://raw.githubusercontent.com/viveky259259/ocean-graft/main/install.sh | sh
+cd your-repository &amp;&amp; ocean-graft setup all</pre>
+            <button class="copy-btn" data-copy="cmd-agents" type="button">Copy</button>
+          </div>
+          <p class="install-note">Installs the verified binary to <code>~/.local/bin</code> and registers <code>ocean-graft mcp</code> with <code>AGENTS.md</code> and <code>GEMINI.md</code>.</p>
+        </div>
+
+        <div class="install-panel" role="tabpanel" id="panel-source" aria-labelledby="tab-source" hidden>
+          <div class="install-cmd">
+            <pre id="cmd-source">git clone https://github.com/viveky259259/ocean-graft
+cd ocean-graft &amp;&amp; cargo build --release</pre>
+            <button class="copy-btn" data-copy="cmd-source" type="button">Copy</button>
+          </div>
+          <p class="install-note">Compiles a single 2.9 MB Rust binary at <code>target/release/ocean-graft</code> with no runtime dependencies.</p>
+        </div>
+      </div>
+
+      <div class="cta-row">
+        <a class="btn" href="#workflow">See the workflow</a>
+        <a class="btn ghost" href="https://github.com/viveky259259/ocean-graft/releases/tag/v0.2.1" target="_blank" rel="noopener">Release v0.2.1</a>
+      </div>
+
+      <p class="fineprint">Uses APFS <code>clonefile</code> on macOS and OverlayFS or reflinks on Linux. No background daemon or Docker required. MIT license, 395 tests passing.</p>
+    </div>
+
+    <div class="hero-art" id="motif">
+      <div class="session-console" role="region" aria-label="Interactive ocean-graft session table">
+        <div class="sc-bar">
+          <span class="sc-bar-cmd">$ ocean-graft ls</span>
+          <span class="sc-bar-meta">notes-app, template g1, 89 MB</span>
+        </div>
+        <div class="sc-head" aria-hidden="true">
+          <span></span><span>session</span><span>port</span><span>notes</span><span>state</span>
+        </div>
+        <div class="sc-rows">
+          <button type="button" class="sc-row on" data-hero-row="fork" style="--row-c:var(--amber)">
+            <span class="sc-dot" aria-hidden="true"></span>
+            <span class="sc-name">search</span>
+            <span class="sc-port">:4100</span>
+            <span class="sc-detail">+0.6 MB APFS delta</span>
+            <span class="sc-state">warm 12 ms</span>
+          </button>
+          <button type="button" class="sc-row" data-hero-row="conflicts" style="--row-c:var(--red)">
+            <span class="sc-dot" aria-hidden="true"></span>
+            <span class="sc-name">tags</span>
+            <span class="sc-port">:4110</span>
+            <span class="sc-detail">src/store.ts overlap</span>
+            <span class="sc-state">conflict</span>
+          </button>
+          <button type="button" class="sc-row" data-hero-row="rewind" style="--row-c:var(--green)">
+            <span class="sc-dot" aria-hidden="true"></span>
+            <span class="sc-name">fix-limit</span>
+            <span class="sc-port">:4120</span>
+            <span class="sc-detail">saved pre-rewind-1</span>
+            <span class="sc-state">rewound 27 ms</span>
+          </button>
+          <button type="button" class="sc-row" data-hero-row="preview" style="--row-c:var(--blue)">
+            <span class="sc-dot" aria-hidden="true"></span>
+            <span class="sc-name">validation</span>
+            <span class="sc-port">:4130</span>
+            <span class="sc-detail">wake-on-request relay</span>
+            <span class="sc-state">asleep 3.3 MB</span>
+          </button>
+        </div>
+        <div class="sc-foot">
+          <span>queue <strong>2 of 4 slots</strong></span>
+          <span>4 sessions, <strong>3.94 MiB</strong> APFS delta</span>
+        </div>
+      </div>
+      <p class="sc-caption">Select a session row to load its recorded output in the walkthrough below.</p>
+    </div>
+  </div>
+</section>
+
+<main>
+
+  <section id="workflow">
+    <div class="wrap">
+      <h2>How a session moves from fork to main</h2>
+      <p class="section-lede">
+        Select a stage below, or click any session row in the console above, to inspect actual CLI and MCP output recorded on <code>notes-app</code>.
+      </p>
+
+      <div class="tab-bar" role="group" aria-label="Workflow stages">
+        <button class="tab-btn" type="button" data-specimen="fork" aria-pressed="true">Warm fork</button>
+        <button class="tab-btn" type="button" data-specimen="conflicts" aria-pressed="false">Conflict radar</button>
+        <button class="tab-btn" type="button" data-specimen="rewind" aria-pressed="false">Instant rewind</button>
+        <button class="tab-btn" type="button" data-specimen="preview" aria-pressed="false">On-demand preview</button>
+        <button class="tab-btn" type="button" data-specimen="land" aria-pressed="false">Safe land</button>
+      </div>
+
+      <div class="specimen-grid">
+        <div class="terminal">
+          <div class="terminal-head">
+            <strong id="spec-head">ocean-graft new</strong>
+            <span>notes-app, Hono and Vitest</span>
+          </div>
+          <pre class="terminal-body" id="spec-term"><span class="t-prompt">$</span> <span class="t-cmd">ocean-graft init --setup "npm ci" --copy .env</span>
+Template g1 ready: commit d323ab6b, 89 MB on disk, clone backend, 771 ms
+
+<span class="t-prompt">$</span> <span class="t-cmd">ocean-graft new search &amp;&amp; ocean-graft new tags</span>
+Created search from template g1 in <span class="t-ok">12 ms</span> (branch ocean-graft/search, port 4100)
+Created tags   from template g1 in <span class="t-ok">11 ms</span> (branch ocean-graft/tags,   port 4110)
+
+<span class="t-prompt">$</span> <span class="t-cmd">ocean-graft exec search -- npx vitest run</span>
+<span class="t-ok">ok</span> test/app.test.ts (4 tests) <span class="t-dim">132 ms, no install step</span></pre>
+        </div>
+
+        <div class="specimen-notes">
+          <div>
+            <h3 id="spec-title">Warm workspaces in milliseconds</h3>
+            <p id="spec-body">Build the template once with dependencies installed. Each session gets its own .git directory, branch, .env, node_modules, and dedicated 10-port block while sharing unchanged blocks on disk.</p>
+          </div>
+          <dl class="specimen-meta">
+            <div>
+              <dt id="spec-m1-l">Clone latency</dt>
+              <dd id="spec-m1-v">13 ms on macOS, 1.5 ms on Linux</dd>
+            </div>
+            <div>
+              <dt id="spec-m2-l">Disk delta for 6 sessions</dt>
+              <dd id="spec-m2-v">3.94 MiB vs 632 MiB</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="capabilities">
+    <div class="wrap">
+      <h2>What breaks with plain git worktree</h2>
+      <p class="section-lede">
+        A plain <code>git worktree</code> leaves every agent without installed packages, lets dev servers collide on ports, hides merge conflicts until pull request time, and lets concurrent test runs exhaust RAM.
+      </p>
+
+      <div class="spec-matrix">
+        <article class="spec-cell">
+          <p class="spec-mech">APFS clonefile and Linux OverlayFS</p>
+          <h3>No repeated package installs</h3>
+          <p><code>ocean-graft init</code> runs your setup command once. Each <code>new</code> or <code>fork</code> clones the warm template via copy-on-write, sharing unchanged disk blocks while isolating package edits and <code>.env</code>.</p>
+        </article>
+
+        <article class="spec-cell">
+          <p class="spec-mech">Whole-directory snapshots</p>
+          <h3>Rewind beyond git reset</h3>
+          <p>Checkpoints store tracked files, the staged index, untracked files, <code>.git</code>, and ignored directories like <code>node_modules</code>. Rewind saves <code>pre-rewind-N</code> first and restores in place so active shells keep their working directory.</p>
+        </article>
+
+        <article class="spec-cell">
+          <p class="spec-mech">Incremental git merge-tree</p>
+          <h3>Conflict detection before commits</h3>
+          <p><code>ocean-graft conflicts</code> snapshots dirty trees without modifying <code>HEAD</code> or the index and merges overlapping pairs across all cores. It separates clean overlaps from line conflicts and file-versus-directory collisions.</p>
+        </article>
+
+        <article class="spec-cell">
+          <p class="spec-mech">flock slot queue and TCP gateway</p>
+          <h3>Bounded RAM and CPU</h3>
+          <p>A lock-file queue caps concurrent <code>vitest</code> or <code>cargo test</code> runs without a daemon. <code>serve --on-demand</code> lets <code>reap</code> stop idle dev servers while a 3.3 MiB TCP relay wakes them on the next HTTP request.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="agents">
+    <div class="wrap">
+      <h2>One engine over CLI, JSON API, and MCP</h2>
+      <p class="section-lede">
+        Every command runs through the same Rust binary and exposes the same operations to coding agents over <code>ocean-graft mcp</code>.
+      </p>
+
+      <div class="grid-2">
+        <div>
+          <h3 class="subhead">MCP tools</h3>
+          <ul class="ruled-list">
+            <li><span class="tool-name">status</span><span>Reads project state, active sessions, checkpoints, previews, and file overlaps.</span></li>
+            <li><span class="tool-name">fork</span><span>Creates a session from main, another session, or a checkpoint. Pass <code>count</code> to fork parallel candidates.</span></li>
+            <li><span class="tool-name">checkpoint</span><span>Saves tracked, staged, untracked, and ignored files before risky edits.</span></li>
+            <li><span class="tool-name">rewind</span><span>Restores a checkpoint after saving the current tree as <code>pre-rewind-N</code>.</span></li>
+            <li><span class="tool-name">conflicts</span><span>Reports clean overlaps and line conflicts across dirty working trees.</span></li>
+            <li><span class="tool-name">land</span><span>Commits changes, rebases onto the target branch, runs queued tests, and fast-forwards.</span></li>
+            <li><span class="tool-name">preview</span><span>Starts or stops a session dev server behind a wake-on-request URL.</span></li>
+            <li><span class="tool-name">discard</span><span>Deletes a session after saving uncommitted work, local branches, and stashes.</span></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="subhead">Setup for coding agents</h3>
+          <ul class="ruled-list">
+            <li><strong>Claude Code</strong><span class="where">Plugin with MCP and 6 hooks</span></li>
+            <li><strong>Codex</strong><span class="where">~/.codex/config.toml, AGENTS.md</span></li>
+            <li><strong>Cursor</strong><span class="where">~/.cursor/mcp.json, AGENTS.md</span></li>
+            <li><strong>Gemini CLI</strong><span class="where">~/.gemini/settings.json, GEMINI.md</span></li>
+            <li><strong>OpenCode</strong><span class="where">~/.config/opencode/opencode.json</span></li>
+          </ul>
+
+          <div class="callout">
+            <h3>Automatic Claude Code worktree hooks</h3>
+            <p>
+              <code>WorktreeCreate</code> routes <code>claude --worktree</code> and subagents with <code>isolation: worktree</code> into warm sessions, inheriting parent uncommitted edits when nested. <code>Stop</code> checkpoints changed turns automatically, and <code>WorktreeRemove</code> saves unfinished work to <code>ocean-graft/&lt;name&gt;</code>. Turn hooks never exit with code <code>2</code>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="benchmarks">
+    <div class="wrap">
+      <h2>Measured on notes-app and Linux OverlayFS</h2>
+      <p class="section-lede">
+        Recorded on Apple Silicon running macOS 27 APFS with 1,506 files in <code>node_modules</code>, and on Linux 6.18 OverlayFS with 4 vCPUs.
+      </p>
+
+      <div class="metric-strip">
+        <div class="metric-cell">
+          <div class="metric-num">15.2×</div>
+          <p>Faster for 6 warm sessions than warm <code>git worktree</code> plus <code>npm ci</code>: 260 ms versus 3,954 ms, and 61.7× faster than a cold cache.</p>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-num">160×</div>
+          <p>Less incremental APFS disk across 6 sessions: 3.94 MiB actual delta compared to 632 MiB for 6 plain worktrees.</p>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-num">−98.4%</div>
+          <p>Idle dev-server RAM after <code>reap</code>, dropping from 630 MiB to 10 MiB while HTTP requests wake servers in 339 to 430 ms.</p>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-num">−73.6%</div>
+          <p>Peak RSS across 8 parallel Vitest suites using <code>ocean-graft run --slots 2</code>, dropping from 2,102 MB to 556 MB.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Workload</th>
+              <th>git worktree or unthrottled</th>
+              <th>ocean-graft</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Create 6 warm sessions on macOS</td>
+              <td class="num">3,954 ms warm cache</td>
+              <td class="num win">260 ms, 43.3 ms each</td>
+              <td class="num win">15.2× faster</td>
+            </tr>
+            <tr>
+              <td>Physical APFS disk for 6 sessions</td>
+              <td class="num">632.0 MiB</td>
+              <td class="num win">3.94 MiB incremental</td>
+              <td class="num win">160.5× smaller</td>
+            </tr>
+            <tr>
+              <td>100 sessions on Linux OverlayFS</td>
+              <td class="num">~12.8 GB logical</td>
+              <td class="num win">167 MB total</td>
+              <td class="num win">0.2 to 0.5 ms mount</td>
+            </tr>
+            <tr>
+              <td>Conflict radar for 20 sessions, 190 pairs</td>
+              <td class="num">Manual rebase at PR</td>
+              <td class="num win">440 ms cold, 42 ms cached</td>
+              <td class="num win">95 to 119 ms per edit</td>
+            </tr>
+            <tr>
+              <td>Restore <code>rm -rf src node_modules</code>, 1,506 files</td>
+              <td class="num">Re-clone plus npm ci</td>
+              <td class="num win">226 ms wall, 27 ms restore</td>
+              <td class="num win">In-place safe</td>
+            </tr>
+            <tr>
+              <td>3 idle dev servers with active URLs</td>
+              <td class="num">630 MiB RSS</td>
+              <td class="num win">10.0 MiB for 3 gateways</td>
+              <td class="num win">Wakes in 0.34 s</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture">
+    <div class="wrap">
+      <h2>Crash-safe locks with no background daemon</h2>
+      <p class="section-lede">
+        The kernel releases <code>flock(2)</code> lock files as soon as a process exits or crashes. State updates write to a temporary file, call <code>fsync</code>, and rename atomically. Setup, tests, and full copies never hold the project lock.
+      </p>
+
+      <div class="grid-2">
+        <div>
+          <h3 class="subhead">On-disk layout</h3>
+          <pre class="fs-tree"><span class="t-warn">~/.ocean-graft/projects/&lt;repo&gt;-&lt;hash&gt;/</span>
+├── <span class="t-ok">state.json</span>       atomic fsync and rename, flock-guarded
+├── templates/gN/    clone backend immutable generations
+├── layers/gN/       overlay backend read-only lower layers
+├── sessions/NAME/   isolated checkout with .git, deps, and port
+├── volumes/NAME/    overlay backend per-session upper and work dirs
+├── checkpoints/     named, turn-N, and pre-rewind-N snapshots
+├── hub.git/         bare repo reading session objects in place
+├── locks/           per-session land/copy locks and refresh.lock
+└── logs/            dev server and wake-on-request gateway logs</pre>
+        </div>
+
+        <div>
+          <h3 class="subhead">Storage backends</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Backend</th>
+                  <th>Platform</th>
+                  <th>Mechanism</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>clone</code></td>
+                  <td>macOS user</td>
+                  <td>Directory <code>clonefile(2)</code> on APFS, roughly 11 µs per file</td>
+                </tr>
+                <tr>
+                  <td><code>overlay</code></td>
+                  <td>Linux root</td>
+                  <td>Kernel OverlayFS with O(1) creation and shared page cache</td>
+                </tr>
+                <tr>
+                  <td><code>clone</code></td>
+                  <td>Linux user</td>
+                  <td><code>cp -a --reflink=auto</code> on XFS or btrfs, full copy on ext4</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout">
+            <h3>Accidental-write guardrails with <code>--sandbox</code></h3>
+            <p>
+              Limits <code>exec</code> and <code>run</code> to writing only inside the session directory and a private <code>$TMPDIR</code>, hiding sibling sessions, templates, and checkpoints. Uses Seatbelt via <code>sandbox-exec --</code> on macOS with 5 ms overhead, and <code>bubblewrap</code> with <code>--unshare-pid --cap-drop ALL</code> on Linux.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="commands">
+    <div class="wrap">
+      <h2>Command reference</h2>
+      <p class="section-lede">
+        All 33 commands with validated use cases. Run any command from the repository root or from inside a session directory.
+      </p>
+
+      <div class="cmd-controls">
+        <div class="tab-bar" role="group" aria-label="Filter commands">
+          <button class="tab-btn" type="button" data-filter="all" aria-pressed="true">All 33</button>
+          <button class="tab-btn" type="button" data-filter="lifecycle" aria-pressed="false">Sessions and templates</button>
+          <button class="tab-btn" type="button" data-filter="safety" aria-pressed="false">Checkpoints, conflicts, and land</button>
+          <button class="tab-btn" type="button" data-filter="runtime" aria-pressed="false">Exec, queue, and previews</button>
+          <button class="tab-btn" type="button" data-filter="agents" aria-pressed="false">Agents, MCP, and hooks</button>
+        </div>
+
+        <div class="cmd-tools">
+          <input class="cmd-search" id="cmd-search" type="search" placeholder="Filter commands, flags, or use cases" aria-label="Filter commands, flags, or use cases">
+          <button class="tab-btn" id="cmd-toggle-all" type="button">Expand all</button>
+        </div>
+      </div>
+
+      <p class="cmd-count" id="cmd-count" aria-live="polite">Showing 33 of 33 commands and 88 validated use cases.</p>
+      <div class="cmd-list" id="cmd-list">
+        <details class="cmd-item" data-cat="lifecycle" data-idx="0" data-cases="4" data-search="init init [repo] [--setup cmd] [--copy path] [--branch b] [--port-base n] templates clones a git repository into a warm template and runs the setup command once. warm a repository once with installed packages and ignored env files ocean-graft init --setup &quot;npm ci&quot; --copy .env track a non-default integration branch ocean-graft init --branch develop --setup &quot;cargo fetch&quot; limit setup reruns on refresh to specific lockfiles ocean-graft init --setup &quot;uv sync&quot; --setup-input pyproject.toml --setup-input uv.lock assign a separate port range for a second project ocean-graft init --port-base 5200 --setup &quot;npm ci&quot;" open>
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">init [REPO] [--setup CMD] [--copy PATH] [--branch B] [--port-base N]</code>
+              <p class="cmd-desc">Clones a git repository into a warm template and runs the setup command once.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Templates</span>
+              <span>4 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">−</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Warm a repository once with installed packages and ignored env files</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft init --setup &quot;npm ci&quot; --copy .env</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft init --setup &quot;npm ci&quot; --copy .env">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Track a non-default integration branch</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft init --branch develop --setup &quot;cargo fetch&quot;</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft init --branch develop --setup &quot;cargo fetch&quot;">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Limit setup reruns on refresh to specific lockfiles</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft init --setup &quot;uv sync&quot; --setup-input pyproject.toml --setup-input uv.lock</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft init --setup &quot;uv sync&quot; --setup-input pyproject.toml --setup-input uv.lock">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Assign a separate port range for a second project</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft init --port-base 5200 --setup &quot;npm ci&quot;</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft init --port-base 5200 --setup &quot;npm ci&quot;">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="1" data-cases="3" data-search="new new name [--from session [--at checkpoint]] sessions creates a copy-on-write session from the latest template, another session, or a checkpoint. spawn a warm isolated workspace on branch ocean-graft/search ocean-graft new search branch off a running session while keeping its uncommitted and ignored files ocean-graft new fix-v2 --from fix start a fresh attempt from an earlier checkpoint of another session ocean-graft new retry --from fix --at before-migration" open>
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">new NAME [--from SESSION [--at CHECKPOINT]]</code>
+              <p class="cmd-desc">Creates a copy-on-write session from the latest template, another session, or a checkpoint.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Sessions</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">−</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Spawn a warm isolated workspace on branch ocean-graft/search</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft new search</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft new search">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Branch off a running session while keeping its uncommitted and ignored files</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft new fix-v2 --from fix</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft new fix-v2 --from fix">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Start a fresh attempt from an earlier checkpoint of another session</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft new retry --from fix --at before-migration</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft new retry --from fix --at before-migration">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="2" data-cases="3" data-search="fork fork source name [--at checkpoint] sessions clones an existing session as it stands now, including uncommitted and ignored files. duplicate a dirty session to try an alternative implementation ocean-graft fork auth auth-alt fork from a named checkpoint to compare two approaches from the same base ocean-graft fork auth auth-jwt --at schema-ready give a nested subagent the parent session state without mutating the parent ocean-graft fork parent-task sub-audit" open>
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">fork SOURCE NAME [--at CHECKPOINT]</code>
+              <p class="cmd-desc">Clones an existing session as it stands now, including uncommitted and ignored files.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Sessions</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">−</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Duplicate a dirty session to try an alternative implementation</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft fork auth auth-alt</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft fork auth auth-alt">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Fork from a named checkpoint to compare two approaches from the same base</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft fork auth auth-jwt --at schema-ready</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft fork auth auth-jwt --at schema-ready">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Give a nested subagent the parent session state without mutating the parent</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft fork parent-task sub-audit</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft fork parent-task sub-audit">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="3" data-cases="2" data-search="ls ls sessions lists every session with its branch, commits, dirty files, port block, and disk use. alias: list. inspect all active sessions and uncommitted file counts ocean-graft ls use the list alias in shell pipelines without broken-pipe panics ocean-graft list | head -n 10">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">ls</code>
+              <p class="cmd-desc">Lists every session with its branch, commits, dirty files, port block, and disk use. Alias: list.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Sessions</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Inspect all active sessions and uncommitted file counts</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft ls</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft ls">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Use the list alias in shell pipelines without broken-pipe panics</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft list | head -n 10</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft list | head -n 10">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="4" data-cases="2" data-search="status status name sessions shows one session in detail, including its path, ports, checkpoints, and services. inspect one session's branch, port range, checkpoints, and running services ocean-graft status search check whether uncommitted edits or unimported commits remain before removal ocean-graft status fix-limit">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">status NAME</code>
+              <p class="cmd-desc">Shows one session in detail, including its path, ports, checkpoints, and services.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Sessions</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Inspect one session's branch, port range, checkpoints, and running services</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft status search</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft status search">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Check whether uncommitted edits or unimported commits remain before removal</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft status fix-limit</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft status fix-limit">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="5" data-cases="2" data-search="path path name sessions prints a session's directory path so shells, editors, and agents can target it directly. change your shell into an isolated session checkout cd &quot;$(ocean-graft path search)&quot; open a session checkout in an editor or external agent cli code &quot;$(ocean-graft path tags)&quot;">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">path NAME</code>
+              <p class="cmd-desc">Prints a session's directory path so shells, editors, and agents can target it directly.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Sessions</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Change your shell into an isolated session checkout</p>
+              <div class="cmd-case-line">
+                <code>cd &quot;$(ocean-graft path search)&quot;</code>
+                <button class="copy-btn" type="button" data-copy-raw="cd &quot;$(ocean-graft path search)&quot;">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Open a session checkout in an editor or external agent CLI</p>
+              <div class="cmd-case-line">
+                <code>code &quot;$(ocean-graft path tags)&quot;</code>
+                <button class="copy-btn" type="button" data-copy-raw="code &quot;$(ocean-graft path tags)&quot;">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="6" data-cases="2" data-search="diff diff name [--stat] sessions shows everything a session changed relative to its base commit, including untracked files. review the complete patch for a session including newly created untracked files ocean-graft diff search print a compact changed-file summary when comparing candidate sessions ocean-graft diff search --stat">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">diff NAME [--stat]</code>
+              <p class="cmd-desc">Shows everything a session changed relative to its base commit, including untracked files.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Sessions</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Review the complete patch for a session including newly created untracked files</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft diff search</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft diff search">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Print a compact changed-file summary when comparing candidate sessions</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft diff search --stat</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft diff search --stat">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="7" data-cases="2" data-search="refresh refresh templates builds a new template generation from the tracked branch head, rerunning setup only when lockfiles change. advance the warm template after landing commits on main without reinstalling packages ocean-graft refresh rebuild the warm template and rerun setup after a lockfile change git pull &amp;&amp; ocean-graft refresh">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">refresh</code>
+              <p class="cmd-desc">Builds a new template generation from the tracked branch HEAD, rerunning setup only when lockfiles change.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Templates</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Advance the warm template after landing commits on main without reinstalling packages</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft refresh</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft refresh">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Rebuild the warm template and rerun setup after a lockfile change</p>
+              <div class="cmd-case-line">
+                <code>git pull &amp;&amp; ocean-graft refresh</code>
+                <button class="copy-btn" type="button" data-copy-raw="git pull &amp;&amp; ocean-graft refresh">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="8" data-cases="2" data-search="gc gc templates deletes old template layers and generations that no remaining session references. reclaim superseded template generations after updating to a newer generation ocean-graft gc free disk space right after removing old sessions ocean-graft rm old-feat &amp;&amp; ocean-graft gc">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">gc</code>
+              <p class="cmd-desc">Deletes old template layers and generations that no remaining session references.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Templates</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Reclaim superseded template generations after updating to a newer generation</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft gc</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft gc">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Free disk space right after removing old sessions</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft rm old-feat &amp;&amp; ocean-graft gc</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft rm old-feat &amp;&amp; ocean-graft gc">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="9" data-cases="2" data-search="info info templates shows the storage backend, tracked branch, template generations, and disk use. verify whether the project uses apfs clone, overlayfs, or linux reflinks ocean-graft info audit disk usage across templates, sessions, and checkpoints ocean-graft info">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">info</code>
+              <p class="cmd-desc">Shows the storage backend, tracked branch, template generations, and disk use.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Templates</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Verify whether the project uses APFS clone, OverlayFS, or Linux reflinks</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft info</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft info">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Audit disk usage across templates, sessions, and checkpoints</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft info</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft info">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="10" data-cases="2" data-search="up up lifecycle mounts every overlayfs session after a host reboot or unmount. remount all linux overlayfs sessions after rebooting a dev box ocean-graft up ensure every session path is mounted before checking status ocean-graft up &amp;&amp; ocean-graft ls">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">up</code>
+              <p class="cmd-desc">Mounts every OverlayFS session after a host reboot or unmount.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Lifecycle</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Remount all Linux OverlayFS sessions after rebooting a dev box</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft up</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft up">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Ensure every session path is mounted before checking status</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft up &amp;&amp; ocean-graft ls</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft up &amp;&amp; ocean-graft ls">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="lifecycle" data-idx="11" data-cases="2" data-search="down down lifecycle unmounts every overlayfs session cleanly without deleting session state. unmount all overlayfs session views cleanly before system maintenance ocean-graft down release active kernel mounts while keeping upper layers and commits on disk ocean-graft down">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">down</code>
+              <p class="cmd-desc">Unmounts every OverlayFS session cleanly without deleting session state.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Lifecycle</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Unmount all OverlayFS session views cleanly before system maintenance</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft down</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft down">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Release active kernel mounts while keeping upper layers and commits on disk</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft down</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft down">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="safety" data-idx="12" data-cases="3" data-search="checkpoint checkpoint name [label] checkpoints saves a whole-state snapshot of a session, including tracked, staged, untracked, .git, and ignored trees. save a named snapshot before a schema migration or major dependency upgrade ocean-graft checkpoint auth before-upgrade take a fast auto-numbered snapshot during exploratory work ocean-graft checkpoint auth preserve node_modules and build artifacts alongside git state ocean-graft checkpoint web before-vite-bump">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">checkpoint NAME [LABEL]</code>
+              <p class="cmd-desc">Saves a whole-state snapshot of a session, including tracked, staged, untracked, .git, and ignored trees.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Checkpoints</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Save a named snapshot before a schema migration or major dependency upgrade</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft checkpoint auth before-upgrade</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft checkpoint auth before-upgrade">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Take a fast auto-numbered snapshot during exploratory work</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft checkpoint auth</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft checkpoint auth">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Preserve node_modules and build artifacts alongside git state</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft checkpoint web before-vite-bump</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft checkpoint web before-vite-bump">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="safety" data-idx="13" data-cases="3" data-search="rewind rewind name label checkpoints saves the current state as pre-rewind-n, restores the named checkpoint, and restarts services. recover deleted source files and node_modules in milliseconds ocean-graft rewind risky before-migration undo a rewind by restoring the automatic pre-rewind snapshot ocean-graft rewind risky pre-rewind-1 restore in place while an interactive shell stays open inside the session ocean-graft rewind auth before-upgrade">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">rewind NAME LABEL</code>
+              <p class="cmd-desc">Saves the current state as pre-rewind-N, restores the named checkpoint, and restarts services.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Checkpoints</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Recover deleted source files and node_modules in milliseconds</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft rewind risky before-migration</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft rewind risky before-migration">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Undo a rewind by restoring the automatic pre-rewind snapshot</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft rewind risky pre-rewind-1</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft rewind risky pre-rewind-1">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Restore in place while an interactive shell stays open inside the session</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft rewind auth before-upgrade</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft rewind auth before-upgrade">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="safety" data-idx="14" data-cases="3" data-search="conflicts conflicts conflicts checks overlapping pairs across dirty and committed sessions via non-destructive git merge-tree. catch line-level collisions across parallel agents before anyone commits ocean-graft conflicts distinguish overlapping files that merge cleanly from true conflicts ocean-graft conflicts detect file-versus-directory path collisions before landing sessions ocean-graft conflicts">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">conflicts</code>
+              <p class="cmd-desc">Checks overlapping pairs across dirty and committed sessions via non-destructive git merge-tree.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Conflicts</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Catch line-level collisions across parallel agents before anyone commits</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft conflicts</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft conflicts">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Distinguish overlapping files that merge cleanly from true conflicts</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft conflicts</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft conflicts">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Detect file-versus-directory path collisions before landing sessions</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft conflicts</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft conflicts">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="safety" data-idx="15" data-cases="5" data-search="land land name [-m msg] [--test cmd | --no-test] [--into branch] [--timeout secs] landing rebases a session onto the target branch, runs queued tests, protects ignored files, and fast-forwards. commit dirty edits, rebase onto main, run queued tests, and fast-forward ocean-graft land fix-limit -m &quot;fix paging limit&quot; land a session into a release or feature branch instead of main ocean-graft land search --into release-0.2 run a targeted test command instead of the default test suite ocean-graft land tags --test &quot;npx vitest run test/tags.test.ts&quot; fast-forward a documentation change without running tests ocean-graft land docs-fix -m &quot;update docs&quot; --no-test set a strict time limit on slow integration tests ocean-graft land big-refactor --timeout 600">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">land NAME [-m MSG] [--test CMD | --no-test] [--into BRANCH] [--timeout SECS]</code>
+              <p class="cmd-desc">Rebases a session onto the target branch, runs queued tests, protects ignored files, and fast-forwards.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Landing</span>
+              <span>5 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Commit dirty edits, rebase onto main, run queued tests, and fast-forward</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft land fix-limit -m &quot;fix paging limit&quot;</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft land fix-limit -m &quot;fix paging limit&quot;">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Land a session into a release or feature branch instead of main</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft land search --into release-0.2</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft land search --into release-0.2">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Run a targeted test command instead of the default test suite</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft land tags --test &quot;npx vitest run test/tags.test.ts&quot;</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft land tags --test &quot;npx vitest run test/tags.test.ts&quot;">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Fast-forward a documentation change without running tests</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft land docs-fix -m &quot;update docs&quot; --no-test</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft land docs-fix -m &quot;update docs&quot; --no-test">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Set a strict time limit on slow integration tests</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft land big-refactor --timeout 600</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft land big-refactor --timeout 600">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="safety" data-idx="16" data-cases="2" data-search="import import [names...] [--all] safety copies session commits into the source repository as ocean-graft/&lt;name&gt; branches without touching head. fetch one session into the source repository for manual review or cherry-picking ocean-graft import search back up commits from every active session as local branches at once ocean-graft import --all">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">import [NAMES...] [--all]</code>
+              <p class="cmd-desc">Copies session commits into the source repository as ocean-graft/&lt;name&gt; branches without touching HEAD.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Safety</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Fetch one session into the source repository for manual review or cherry-picking</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft import search</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft import search">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Back up commits from every active session as local branches at once</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft import --all</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft import --all">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="safety" data-idx="17" data-cases="2" data-search="rm rm name [--force] safety removes a session after verifying no uncommitted edits, local branches, or stashes would be lost. clean up a session safely once its commits are landed or imported ocean-graft rm fix-limit force-delete an abandoned experiment that still has dirty files ocean-graft rm --force dead-end">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">rm NAME [--force]</code>
+              <p class="cmd-desc">Removes a session after verifying no uncommitted edits, local branches, or stashes would be lost.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Safety</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Clean up a session safely once its commits are landed or imported</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft rm fix-limit</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft rm fix-limit">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Force-delete an abandoned experiment that still has dirty files</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft rm --force dead-end</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft rm --force dead-end">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="18" data-cases="3" data-search="exec exec [--sandbox] name -- command... execution runs a command inside a session with ocean_graft_session, ocean_graft_port, and port set. run tests inside a session with its dedicated port environment variables set ocean-graft exec search -- npx vitest run block writes outside the session directory and hide sibling sessions with --sandbox ocean-graft exec --sandbox risky -- npm test execute one-off scripts or migrations without leaving your current directory ocean-graft exec auth -- npm run migrate">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">exec [--sandbox] NAME -- COMMAND...</code>
+              <p class="cmd-desc">Runs a command inside a session with OCEAN_GRAFT_SESSION, OCEAN_GRAFT_PORT, and PORT set.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Execution</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Run tests inside a session with its dedicated port environment variables set</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft exec search -- npx vitest run</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft exec search -- npx vitest run">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Block writes outside the session directory and hide sibling sessions with --sandbox</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft exec --sandbox risky -- npm test</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft exec --sandbox risky -- npm test">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Execute one-off scripts or migrations without leaving your current directory</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft exec auth -- npm run migrate</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft exec auth -- npm run migrate">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="19" data-cases="2" data-search="shell shell [--sandbox] name execution opens your login shell inside a session with its port variables and optional write sandbox. drop into an interactive shell configured for a session's directory and ports ocean-graft shell search debug an agent's workspace inside the accidental-write guardrail ocean-graft shell --sandbox risky">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">shell [--sandbox] NAME</code>
+              <p class="cmd-desc">Opens your login shell inside a session with its port variables and optional write sandbox.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Execution</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Drop into an interactive shell configured for a session's directory and ports</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft shell search</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft shell search">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Debug an agent's workspace inside the accidental-write guardrail</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft shell --sandbox risky</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft shell --sandbox risky">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="20" data-cases="4" data-search="run run [name] [--slots k] [--sandbox] -- command... job queue runs a heavy test or build command in a session once enough machine-wide queue slots are free. throttle parallel test suites through the lock-file slot queue ocean-graft run search -- npx vitest run omit the session name when running from inside a session checkout ocean-graft run -- cargo test reserve multiple slots for a heavy multi-core build to prevent ram exhaustion ocean-graft run web --slots 2 -- npm run build combine slot throttling with the write sandbox ocean-graft run --sandbox --slots 2 auth -- npx vitest run">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">run [NAME] [--slots K] [--sandbox] -- COMMAND...</code>
+              <p class="cmd-desc">Runs a heavy test or build command in a session once enough machine-wide queue slots are free.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Job queue</span>
+              <span>4 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Throttle parallel test suites through the lock-file slot queue</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft run search -- npx vitest run</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft run search -- npx vitest run">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Omit the session name when running from inside a session checkout</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft run -- cargo test</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft run -- cargo test">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Reserve multiple slots for a heavy multi-core build to prevent RAM exhaustion</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft run web --slots 2 -- npm run build</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft run web --slots 2 -- npm run build">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Combine slot throttling with the write sandbox</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft run --sandbox --slots 2 auth -- npx vitest run</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft run --sandbox --slots 2 auth -- npx vitest run">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="21" data-cases="2" data-search="queue queue [--slots n] job queue displays running and waiting jobs across every project on the machine, or updates the slot cap. inspect active and waiting queued builds across all repositories ocean-graft queue limit machine-wide test concurrency to two slots on a memory-constrained laptop ocean-graft queue --slots 2">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">queue [--slots N]</code>
+              <p class="cmd-desc">Displays running and waiting jobs across every project on the machine, or updates the slot cap.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Job queue</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Inspect active and waiting queued builds across all repositories</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft queue</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft queue">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Limit machine-wide test concurrency to two slots on a memory-constrained laptop</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft queue --slots 2</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft queue --slots 2">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="22" data-cases="3" data-search="serve serve name [--as service] [--on-demand] -- command... previews starts a long-running service in its own process group, optionally behind a wake-on-request tcp gateway. start a dev server behind a 3.3 mb gateway that wakes on the next http request ocean-graft serve tags --on-demand -- npm start run a second named background worker inside the same session's port block ocean-graft serve tags --as worker -- npm run worker launch a direct always-on dev server on the session's assigned port ocean-graft serve search -- npm run dev">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">serve NAME [--as SERVICE] [--on-demand] -- COMMAND...</code>
+              <p class="cmd-desc">Starts a long-running service in its own process group, optionally behind a wake-on-request TCP gateway.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Previews</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Start a dev server behind a 3.3 MB gateway that wakes on the next HTTP request</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft serve tags --on-demand -- npm start</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft serve tags --on-demand -- npm start">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Run a second named background worker inside the same session's port block</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft serve tags --as worker -- npm run worker</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft serve tags --as worker -- npm run worker">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Launch a direct always-on dev server on the session's assigned port</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft serve search -- npm run dev</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft serve search -- npm run dev">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="23" data-cases="2" data-search="services services previews lists every service in the project with its port, running or asleep status, rss memory, and idle time. check preview urls, live memory usage, and idle timers across all sessions ocean-graft services confirm that reaped servers are asleep behind low-memory gateways ocean-graft services">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">services</code>
+              <p class="cmd-desc">Lists every service in the project with its port, running or asleep status, RSS memory, and idle time.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Previews</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Check preview URLs, live memory usage, and idle timers across all sessions</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft services</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft services">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Confirm that reaped servers are asleep behind low-memory gateways</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft services</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft services">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="24" data-cases="2" data-search="stop stop name [service] previews stops all services in a session, or only the named service, verifying kernel pid start times first. stop one background worker while leaving the web server running ocean-graft stop tags worker shut down every service and gateway attached to a session ocean-graft stop tags">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">stop NAME [SERVICE]</code>
+              <p class="cmd-desc">Stops all services in a session, or only the named service, verifying kernel PID start times first.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Previews</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Stop one background worker while leaving the web server running</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft stop tags worker</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft stop tags worker">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Shut down every service and gateway attached to a session</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft stop tags</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft stop tags">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="25" data-cases="3" data-search="reap reap [--idle duration] [--watch interval] previews stops services in idle sessions across every project while keeping on-demand gateways listening. reclaim ram from dev servers idle for more than 15 minutes ocean-graft reap --idle 15m put all running preview servers to sleep immediately after a review ocean-graft reap --idle 0s run a periodic reaper loop in a dedicated terminal tab ocean-graft reap --idle 15m --watch 1m">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">reap [--idle DURATION] [--watch INTERVAL]</code>
+              <p class="cmd-desc">Stops services in idle sessions across every project while keeping on-demand gateways listening.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Previews</span>
+              <span>3 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Reclaim RAM from dev servers idle for more than 15 minutes</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft reap --idle 15m</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft reap --idle 15m">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Put all running preview servers to sleep immediately after a review</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft reap --idle 0s</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft reap --idle 0s">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Run a periodic reaper loop in a dedicated terminal tab</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft reap --idle 15m --watch 1m</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft reap --idle 15m --watch 1m">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="26" data-cases="2" data-search="wake wake name previews restarts services that reap stopped while a session was idle. pre-warm a reaped session's dev server before running browser checks ocean-graft wake tags bring non-gateway background services back online after reap ocean-graft wake alpha">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">wake NAME</code>
+              <p class="cmd-desc">Restarts services that reap stopped while a session was idle.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Previews</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Pre-warm a reaped session's dev server before running browser checks</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft wake tags</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft wake tags">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Bring non-gateway background services back online after reap</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft wake alpha</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft wake alpha">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="runtime" data-idx="27" data-cases="2" data-search="touch touch name previews updates a session's activity timestamp so reap keeps its services running. reset a session's idle timer from a custom editor or agent turn hook ocean-graft touch tags keep a preview server warm during manual debugging ocean-graft touch search">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">touch NAME</code>
+              <p class="cmd-desc">Updates a session's activity timestamp so reap keeps its services running.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Previews</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Reset a session's idle timer from a custom editor or agent turn hook</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft touch tags</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft touch tags">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Keep a preview server warm during manual debugging</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft touch search</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft touch search">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="agents" data-idx="28" data-cases="4" data-search="setup setup agents... [--global | --no-instructions] [--dry-run] [--command path] agents registers ocean-graft mcp in codex, cursor, gemini cli, or opencode configs and syncs agent instructions. configure mcp and repo instructions for every installed coding agent at once ocean-graft setup all preview exact config and markdown changes without modifying any files ocean-graft setup all --dry-run write instructions into each agent's global file instead of the repository ocean-graft setup codex gemini --global register only the mcp server without touching agents.md or gemini.md ocean-graft setup cursor --no-instructions">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">setup AGENTS... [--global | --no-instructions] [--dry-run] [--command PATH]</code>
+              <p class="cmd-desc">Registers ocean-graft mcp in Codex, Cursor, Gemini CLI, or OpenCode configs and syncs agent instructions.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Agents</span>
+              <span>4 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Configure MCP and repo instructions for every installed coding agent at once</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft setup all</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft setup all">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Preview exact config and markdown changes without modifying any files</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft setup all --dry-run</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft setup all --dry-run">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Write instructions into each agent's global file instead of the repository</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft setup codex gemini --global</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft setup codex gemini --global">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Register only the MCP server without touching AGENTS.md or GEMINI.md</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft setup cursor --no-instructions</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft setup cursor --no-instructions">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="agents" data-idx="29" data-cases="2" data-search="instructions instructions agents prints the neutral agent instructions derived from the plugin skill.md. inspect the exact workflow section that ocean-graft setup writes to agents.md ocean-graft instructions pipe the instructions into a custom agent prompt or system config ocean-graft instructions &gt; .agent-rules.md">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">instructions</code>
+              <p class="cmd-desc">Prints the neutral agent instructions derived from the plugin SKILL.md.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Agents</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Inspect the exact workflow section that ocean-graft setup writes to AGENTS.md</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft instructions</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft instructions">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Pipe the instructions into a custom agent prompt or system config</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft instructions &gt; .agent-rules.md</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft instructions &gt; .agent-rules.md">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="agents" data-idx="30" data-cases="2" data-search="mcp mcp mcp serves all 8 ocean-graft tools over json-rpc 2.0 mcp on stdin and stdout. start the stdio mcp server from claude code, codex, cursor, gemini cli, or opencode ocean-graft mcp bind the mcp server to a specific repository when launched from another directory ocean-graft --project /path/to/repo mcp">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">mcp</code>
+              <p class="cmd-desc">Serves all 8 ocean-graft tools over JSON-RPC 2.0 MCP on stdin and stdout.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>MCP</span>
+              <span>2 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Start the stdio MCP server from Claude Code, Codex, Cursor, Gemini CLI, or OpenCode</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft mcp</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft mcp">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Bind the MCP server to a specific repository when launched from another directory</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft --project /path/to/repo mcp</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft --project /path/to/repo mcp">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="agents" data-idx="31" data-cases="4" data-search="api api tool '[json]' json api invokes any mcp tool directly from the shell with json arguments and prints its json result. read structured project, session, checkpoint, and overlap state in scripts ocean-graft api status '{}' fork multiple identical candidate workspaces for a best-of-n run ocean-graft api fork '{&quot;name&quot;:&quot;cand&quot;,&quot;count&quot;:3}' run rebase, queued tests, and fast-forward landing from automation or ci ocean-graft api land '{&quot;session&quot;:&quot;fix&quot;,&quot;commit_message&quot;:&quot;fix bug&quot;}' discard losing candidate sessions while saving wip branches by default ocean-graft api discard '{&quot;session&quot;:&quot;cand-2&quot;}'">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">api TOOL '[JSON]'</code>
+              <p class="cmd-desc">Invokes any MCP tool directly from the shell with JSON arguments and prints its JSON result.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>JSON API</span>
+              <span>4 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Read structured project, session, checkpoint, and overlap state in scripts</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft api status '{}'</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft api status '{}'">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Fork multiple identical candidate workspaces for a best-of-N run</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft api fork '{&quot;name&quot;:&quot;cand&quot;,&quot;count&quot;:3}'</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft api fork '{&quot;name&quot;:&quot;cand&quot;,&quot;count&quot;:3}'">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Run rebase, queued tests, and fast-forward landing from automation or CI</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft api land '{&quot;session&quot;:&quot;fix&quot;,&quot;commit_message&quot;:&quot;fix bug&quot;}'</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft api land '{&quot;session&quot;:&quot;fix&quot;,&quot;commit_message&quot;:&quot;fix bug&quot;}'">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Discard losing candidate sessions while saving WIP branches by default</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft api discard '{&quot;session&quot;:&quot;cand-2&quot;}'</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft api discard '{&quot;session&quot;:&quot;cand-2&quot;}'">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="cmd-item" data-cat="agents" data-idx="32" data-cases="5" data-search="hook hook event claude hooks handles claude code lifecycle hook events from stdin json without blocking turns. route claude --worktree and worktree subagents into warm sessions ocean-graft hook worktree-create save unfinished work to ocean-graft/&lt;name&gt; when a worktree closes ocean-graft hook worktree-remove auto-checkpoint modified sessions at the end of every agent turn ocean-graft hook stop inject session orientation context when a claude code session starts ocean-graft hook session-start reset the active session's idle timer on each user prompt ocean-graft hook prompt">
+          <summary>
+            <div class="cmd-head-left">
+              <code class="cmd-sig">hook EVENT</code>
+              <p class="cmd-desc">Handles Claude Code lifecycle hook events from stdin JSON without blocking turns.</p>
+            </div>
+            <div class="cmd-head-right">
+              <span>Claude hooks</span>
+              <span>5 use cases</span>
+              <span class="cmd-chevron" aria-hidden="true">+</span>
+            </div>
+          </summary>
+          <div class="cmd-cases">
+            <div class="cmd-case">
+              <p class="cmd-case-title">Route claude --worktree and worktree subagents into warm sessions</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft hook worktree-create</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft hook worktree-create">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Save unfinished work to ocean-graft/&lt;name&gt; when a worktree closes</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft hook worktree-remove</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft hook worktree-remove">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Auto-checkpoint modified sessions at the end of every agent turn</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft hook stop</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft hook stop">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Inject session orientation context when a Claude Code session starts</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft hook session-start</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft hook session-start">Copy</button>
+              </div>
+            </div>
+            <div class="cmd-case">
+              <p class="cmd-case-title">Reset the active session's idle timer on each user prompt</p>
+              <div class="cmd-case-line">
+                <code>ocean-graft hook prompt</code>
+                <button class="copy-btn" type="button" data-copy-raw="ocean-graft hook prompt">Copy</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <h2>Common questions</h2>
+
+      <div class="faq">
+        <details open>
+          <summary>Does it require root or Docker?</summary>
+          <p>No. On macOS it runs as your normal user via APFS <code>clonefile(2)</code> with no root, no disk images, no containers, and no daemon. On Linux it runs as a normal user with <code>cp --reflink=auto</code> for instant copy-on-write on XFS or btrfs, or uses kernel OverlayFS when run as root.</p>
+        </details>
+        <details>
+          <summary>What happens if a session or test crashes mid-flight?</summary>
+          <p>Queue slots and project locks use kernel <code>flock(2)</code>, so a <code>SIGKILL</code> frees locks immediately. Service process groups check kernel process start times through <code>proc_pidinfo</code> on macOS and <code>/proc/&lt;pid&gt;/stat</code> on Linux, so ocean-graft never signals a reused PID. Interrupted rewinds repair on the next open.</p>
+        </details>
+        <details>
+          <summary>How does binary verification work?</summary>
+          <p>Both the Claude Code launcher <code>ocean-graft-plugin</code> and <code>install.sh</code> check the downloaded binary SHA-256 against <code>release.txt</code> committed by the release workflow. A mismatch aborts immediately and never runs an unverified binary.</p>
+        </details>
+        <details>
+          <summary>Is <code>--sandbox</code> a security boundary against hostile code?</summary>
+          <p>No. It is an accidental-write guardrail that stops an agent from mutating sibling sessions, templates, checkpoints, or files outside its workspace by mistake. It does not block network access or reads outside the project directory. Use a VM for untrusted code.</p>
+        </details>
+        <details>
+          <summary>How do I configure a repository?</summary>
+          <p>Add an optional <code>ocean-graft.toml</code> at the repo root with <code>setup</code>, <code>test</code>, <code>preview</code>, <code>copy</code>, and <code>port_base</code>. Without it, <code>ocean-graft</code> detects npm, pnpm, yarn, bun, uv, poetry, Cargo, and Go from your lockfiles and manifests.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot-row">
+    <div>ocean-graft v0.2.1, MIT license</div>
+    <div class="foot-links">
+      <a href="#top">Install</a>
+      <a href="./for-agents.html">For AI agents</a>
+      <a href="./llms.txt">llms.txt</a>
+      <a href="./llms-full.txt">llms-full.txt</a>
+      <a href="https://github.com/viveky259259/ocean-graft" target="_blank" rel="noopener">Repository</a>
+      <a href="https://github.com/viveky259259/ocean-graft/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/viveky259259/ocean-graft/blob/main/plugin/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a>
+      <a href="https://github.com/viveky259259/ocean-graft/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>
+    </div>
+  </div>
+</footer>
+
+<script src="./motif.js" defer></script>
+<script src="./main.js" defer></script>
+</body>
+</html>

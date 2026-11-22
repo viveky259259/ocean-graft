@@ -1,0 +1,81 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.viveky259259/ocean-graft",
+  "title": "ocean-graft",
+  "description": "Copy-on-write session volumes for running coding agents in parallel: warm workspaces in milliseconds, whole-state checkpoints and rewind, pre-commit conflict radar, queued tests, and on-demand previews.",
+  "version": "0.2.1",
+  "license": "MIT",
+  "websiteUrl": "https://viveky259259.github.io/ocean-graft/",
+  "repository": {
+    "url": "https://github.com/viveky259259/ocean-graft",
+    "source": "github"
+  },
+  "transport": {
+    "type": "stdio",
+    "command": "ocean-graft",
+    "args": [
+      "mcp"
+    ]
+  },
+  "install": {
+    "claudeCodePlugin": "claude plugin install ocean-graft --marketplace viveky259259/ocean-graft",
+    "shellInstaller": "curl -fsSL https://raw.githubusercontent.com/viveky259259/ocean-graft/main/install.sh | sh && ocean-graft setup all",
+    "sourceBuild": "git clone https://github.com/viveky259259/ocean-graft && cd ocean-graft && cargo build --release"
+  },
+  "supportedPlatforms": [
+    "darwin-arm64",
+    "darwin-x86_64",
+    "linux-x86_64",
+    "linux-arm64"
+  ],
+  "tools": [
+    {
+      "name": "status",
+      "parameters": "project?, session?, path?",
+      "returns": "project, sessions (path, branch, commits, dirty files, checkpoints, previews, idle time), overlapping file map",
+      "description": "Orientation call that inspects the project, every session, and overlapping files without modifying state."
+    },
+    {
+      "name": "fork",
+      "parameters": "from? (default \"main\"), at?, name?, count? (1..8), project?, session?, path?",
+      "returns": "created session name(s), path(s), branch(es), port block(s)",
+      "description": "Creates one or up to 8 identical copy-on-write sessions from main, a live session, or a checkpoint."
+    },
+    {
+      "name": "checkpoint",
+      "parameters": "label?, session?, path?, project?",
+      "returns": "checkpoint label, session name, elapsed ms",
+      "description": "Saves tracked files, staged index, untracked files, .git state, and ignored directories before risky edits."
+    },
+    {
+      "name": "rewind",
+      "parameters": "label (required, or \"latest\"), session?, path?, project?",
+      "returns": "restored label, saved_as (pre-rewind-N), restarted services",
+      "description": "Saves the replaced tree as pre-rewind-N first, restores the checkpoint in place, and restarts session services."
+    },
+    {
+      "name": "conflicts",
+      "parameters": "project?, session?, path?",
+      "returns": "changed files per session, clean overlapping pairs, conflicting pairs with file lists",
+      "description": "Snapshots dirty trees into throwaway git objects and runs parallel merge-tree checks without touching HEAD or the index."
+    },
+    {
+      "name": "land",
+      "parameters": "commit_message?, test?, into?, timeout_secs? (1..1500), session?, path?, project?",
+      "returns": "status: landed | nothing_to_land | uncommitted_changes | conflicts | tests_failed | timed_out | target_blocked | target_moving",
+      "description": "Commits dirty edits if requested, rebases onto target, runs queued tests, blocks clobbering untracked/ignored files, and fast-forwards with --ff-only."
+    },
+    {
+      "name": "preview",
+      "parameters": "command?, stop? (bool), session?, path?, project?",
+      "returns": "preview URL (http://localhost:<port>), service state",
+      "description": "Starts a session dev server behind an on-demand wake-on-request TCP gateway, or stops it when stop is true."
+    },
+    {
+      "name": "discard",
+      "parameters": "keep_work? (bool, default true), session?, path?, project?",
+      "returns": "removed session name, saved branch ref if keep_work is true",
+      "description": "Removes a session after saving uncommitted work and local branches to ocean-graft/<name> unless keep_work is false."
+    }
+  ]
+}
