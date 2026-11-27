@@ -2,7 +2,7 @@
 
 Version: 0.2.1 | Updated: 2026-11-23
 
-ocean-graft exposes one Rust implementation over three interfaces: the CLI, `ocean-graft api <tool> '<json>'`, and `ocean-graft mcp` (JSON-RPC 2.0 over stdio). Machine-readable manifest: https://viveky259259.github.io/ocean-graft/mcp-server.json.
+ocean-graft exposes one Rust implementation over three interfaces: the CLI, `ocean-graft api <tool> '<json>'`, and `ocean-graft mcp` (JSON-RPC 2.0 over stdio). Machine-readable manifest: https://graft.getocean.dev/mcp-server.json.
 
 ## MCP tools (8 tools)
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ocean-graft: Copy-on-write workspaces for parallel coding agents</title>
   <meta name="description" content="Fork a warm repository with node_modules, .venv, .env, an isolated git branch, and a dedicated port in milliseconds. Standalone Rust CLI and MCP server for Claude Code, Codex, Cursor, Gemini CLI, and OpenCode.">
-  <link rel="canonical" href="https://viveky259259.github.io/ocean-graft/">
+  <link rel="canonical" href="https://graft.getocean.dev/">
   <link rel="alternate" type="text/markdown" href="./llms.txt" title="LLM summary (llms.txt)">
   <link rel="alternate" type="text/markdown" href="./llms-full.txt" title="Complete LLM reference (llms-full.txt)">
   <link rel="alternate" type="application/json" href="./mcp-server.json" title="MCP server manifest">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="ocean-graft: Copy-on-write workspaces for parallel coding agents">
   <meta property="og:description" content="Create warm copy-on-write agent workspaces in 13 ms with node_modules, .venv, .env, isolated git branches, checkpoints, pre-commit conflict detection, and wake-on-request previews.">
-  <meta property="og:url" content="https://viveky259259.github.io/ocean-graft/">
+  <meta property="og:url" content="https://graft.getocean.dev/">
   <link rel="stylesheet" href="./fonts.css">
   <link rel="stylesheet" href="./styles.css">
   <script type="application/ld+json">
@@ -25,7 +25,7 @@
     "operatingSystem": "macOS, Linux",
     "softwareVersion": "0.2.1",
     "license": "https://opensource.org/licenses/MIT",
-    "url": "https://viveky259259.github.io/ocean-graft/",
+    "url": "https://graft.getocean.dev/",
     "codeRepository": "https://github.com/viveky259259/ocean-graft",
     "downloadUrl": "https://github.com/viveky259259/ocean-graft/releases/tag/v0.2.1",
     "description": "Copy-on-write session volumes for running coding agents in parallel. Standalone Rust CLI, JSON API, and MCP server for Claude Code, Codex, Cursor, Gemini CLI, and OpenCode.",
@@ -115,7 +115,7 @@ cd ocean-graft &amp;&amp; cargo build --release</pre>
       </div>
 
       <div class="cta-row">
-        <a class="btn" href="#workflow">See the workflow</a>
+        <a class="btn" href="#workflow">See real CLI output</a>
         <a class="btn ghost" href="https://github.com/viveky259259/ocean-graft/releases/tag/v0.2.1" target="_blank" rel="noopener">Release v0.2.1</a>
       </div>
 
@@ -123,50 +123,12 @@ cd ocean-graft &amp;&amp; cargo build --release</pre>
     </div>
 
     <div class="hero-art" id="motif">
-      <div class="session-console" role="region" aria-label="Interactive ocean-graft session table">
-        <div class="sc-bar">
-          <span class="sc-bar-cmd">$ ocean-graft ls</span>
-          <span class="sc-bar-meta">notes-app, template g1, 89 MB</span>
-        </div>
-        <div class="sc-head" aria-hidden="true">
-          <span></span><span>session</span><span>port</span><span>notes</span><span>state</span>
-        </div>
-        <div class="sc-rows">
-          <button type="button" class="sc-row on" data-hero-row="fork" style="--row-c:var(--amber)">
-            <span class="sc-dot" aria-hidden="true"></span>
-            <span class="sc-name">search</span>
-            <span class="sc-port">:4100</span>
-            <span class="sc-detail">+0.6 MB APFS delta</span>
-            <span class="sc-state">warm 12 ms</span>
-          </button>
-          <button type="button" class="sc-row" data-hero-row="conflicts" style="--row-c:var(--red)">
-            <span class="sc-dot" aria-hidden="true"></span>
-            <span class="sc-name">tags</span>
-            <span class="sc-port">:4110</span>
-            <span class="sc-detail">src/store.ts overlap</span>
-            <span class="sc-state">conflict</span>
-          </button>
-          <button type="button" class="sc-row" data-hero-row="rewind" style="--row-c:var(--green)">
-            <span class="sc-dot" aria-hidden="true"></span>
-            <span class="sc-name">fix-limit</span>
-            <span class="sc-port">:4120</span>
-            <span class="sc-detail">saved pre-rewind-1</span>
-            <span class="sc-state">rewound 27 ms</span>
-          </button>
-          <button type="button" class="sc-row" data-hero-row="preview" style="--row-c:var(--blue)">
-            <span class="sc-dot" aria-hidden="true"></span>
-            <span class="sc-name">validation</span>
-            <span class="sc-port">:4130</span>
-            <span class="sc-detail">wake-on-request relay</span>
-            <span class="sc-state">asleep 3.3 MB</span>
-          </button>
-        </div>
-        <div class="sc-foot">
-          <span>queue <strong>2 of 4 slots</strong></span>
-          <span>4 sessions, <strong>3.94 MiB</strong> APFS delta</span>
-        </div>
-      </div>
-      <p class="sc-caption">Select a session row to load its recorded output in the walkthrough below.</p>
+      <figure class="ha-shell" aria-label="ocean-graft 7-agent isolated workflow overview">
+        <figcaption class="ha-caption is-done">
+          <strong>Work done smartly, in complete isolation.</strong>
+          <span>Template g1 (89 MB, node_modules and .env warm) forks 7 copy-on-write sessions (search, tags, auth, paging, export, cache, rate-limit) in 11 to 13 ms each, runs 7 agents side by side with instant rewind and conflict radar, throttles tests through 2 flock queue slots, and opens 7 clean pull requests (#101 to #107) with 4.4 MiB delta and zero cross-bleed.</span>
+        </figcaption>
+      </figure>
     </div>
   </div>
 </section>
@@ -177,7 +139,7 @@ cd ocean-graft &amp;&amp; cargo build --release</pre>
     <div class="wrap">
       <h2>How a session moves from fork to main</h2>
       <p class="section-lede">
-        Select a stage below, or click any session row in the console above, to inspect actual CLI and MCP output recorded on <code>notes-app</code>.
+        Select a stage below to inspect actual CLI and MCP output recorded on <code>notes-app</code>.
       </p>
 
       <div class="tab-bar" role="group" aria-label="Workflow stages">

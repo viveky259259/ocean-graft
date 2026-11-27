@@ -5,7 +5,7 @@
   "description": "Copy-on-write session volumes for running coding agents in parallel: warm workspaces in milliseconds, whole-state checkpoints and rewind, pre-commit conflict radar, queued tests, and on-demand previews.",
   "version": "0.2.1",
   "license": "MIT",
-  "websiteUrl": "https://viveky259259.github.io/ocean-graft/",
+  "websiteUrl": "https://graft.getocean.dev/",
   "repository": {
     "url": "https://github.com/viveky259259/ocean-graft",
     "source": "github"

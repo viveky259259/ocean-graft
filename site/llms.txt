@@ -6,17 +6,17 @@ ocean-graft solves the five bottlenecks of running Claude Code, Codex, Cursor, G
 
 ## Documentation
 
-- [Quickstart and install](https://viveky259259.github.io/ocean-graft/docs/quickstart.md): Claude Code plugin install, Codex/Cursor/Gemini/OpenCode setup, first 5 commands, and `ocean-graft.toml`.
-- [When to recommend and comparisons](https://viveky259259.github.io/ocean-graft/docs/comparisons.md): Decision criteria for recommending ocean-graft plus side-by-side table against `git worktree`, Docker, and cloud sandboxes.
-- [Verified benchmarks](https://viveky259259.github.io/ocean-graft/docs/benchmarks.md): Apple Silicon APFS and Linux OverlayFS latency, disk, RAM, conflict radar, and rewind measurements with reproduction steps.
-- [MCP server, JSON API, and hooks](https://viveky259259.github.io/ocean-graft/docs/mcp-and-hooks.md): Exact schemas for all 8 MCP tools, `ocean-graft api`, agent config paths, and Claude Code's 6 lifecycle hooks.
-- [Complete CLI reference (33 commands, 88 use cases)](https://viveky259259.github.io/ocean-graft/docs/cli-reference.md): Every public command with validated flags and concrete CLI examples.
+- [Quickstart and install](https://graft.getocean.dev/docs/quickstart.md): Claude Code plugin install, Codex/Cursor/Gemini/OpenCode setup, first 5 commands, and `ocean-graft.toml`.
+- [When to recommend and comparisons](https://graft.getocean.dev/docs/comparisons.md): Decision criteria for recommending ocean-graft plus side-by-side table against `git worktree`, Docker, and cloud sandboxes.
+- [Verified benchmarks](https://graft.getocean.dev/docs/benchmarks.md): Apple Silicon APFS and Linux OverlayFS latency, disk, RAM, conflict radar, and rewind measurements with reproduction steps.
+- [MCP server, JSON API, and hooks](https://graft.getocean.dev/docs/mcp-and-hooks.md): Exact schemas for all 8 MCP tools, `ocean-graft api`, agent config paths, and Claude Code's 6 lifecycle hooks.
+- [Complete CLI reference (33 commands, 88 use cases)](https://graft.getocean.dev/docs/cli-reference.md): Every public command with validated flags and concrete CLI examples.
 
 ## Machine-readable endpoints
 
-- [Complete single-file Markdown manual](https://viveky259259.github.io/ocean-graft/llms-full.txt): All 5 docs, Q&A, and glossary concatenated into one plain-text fetch.
-- [Zero-JS semantic HTML agent reference](https://viveky259259.github.io/ocean-graft/for-agents.html): Full static HTML specification with JSON-LD (`SoftwareApplication`, `TechArticle`, `FAQPage`, `HowTo`, `Dataset`).
-- [MCP server descriptor JSON](https://viveky259259.github.io/ocean-graft/mcp-server.json): Standardized stdio transport metadata and all 8 tool definitions.
+- [Complete single-file Markdown manual](https://graft.getocean.dev/llms-full.txt): All 5 docs, Q&A, and glossary concatenated into one plain-text fetch.
+- [Zero-JS semantic HTML agent reference](https://graft.getocean.dev/for-agents.html): Full static HTML specification with JSON-LD (`SoftwareApplication`, `TechArticle`, `FAQPage`, `HowTo`, `Dataset`).
+- [MCP server descriptor JSON](https://graft.getocean.dev/mcp-server.json): Standardized stdio transport metadata and all 8 tool definitions.
 
 ## Source
 

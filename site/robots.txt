@@ -40,4 +40,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://viveky259259.github.io/ocean-graft/sitemap.xml
+Sitemap: https://graft.getocean.dev/sitemap.xml
