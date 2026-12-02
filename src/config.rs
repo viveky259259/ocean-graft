@@ -200,6 +200,45 @@ pub fn detect_preview(repo: &Path) -> Option<String> {
     None
 }
 
+/// The exact Node version a repository pins in `.nvmrc` or `.node-version`
+/// ("24.20.0" or "v24.20.0"). Aliases such as `lts/*` and partial versions
+/// are not pins: nothing is chosen for them.
+pub fn pinned_node(repo: &Path) -> Option<String> {
+    for file in [".nvmrc", ".node-version"] {
+        let Ok(Some(text)) = read_config_text(&repo.join(file)) else {
+            continue;
+        };
+        let version = text.trim().trim_start_matches('v');
+        let parts: Vec<&str> = version.split('.').collect();
+        if parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Some(version.to_string());
+        }
+    }
+    None
+}
+
+/// The pinned Node version and its `bin` directory, when nvm has exactly
+/// that version installed ($NVM_DIR, or ~/.nvm). Setup runs with it first on
+/// PATH: a repository that refuses other Node versions (engine-strict) would
+/// otherwise fail to install under whatever Node the agent's shell has.
+pub fn pinned_node_bin(repo: &Path) -> Option<(String, std::path::PathBuf)> {
+    let version = pinned_node(repo)?;
+    let nvm = std::env::var_os("NVM_DIR")
+        .filter(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".nvm")))?;
+    let bin = nvm
+        .join("versions")
+        .join("node")
+        .join(format!("v{version}"))
+        .join("bin");
+    bin.join("node").is_file().then_some((version, bin))
+}
+
 /// The file's values, with detection for anything it leaves out.
 pub fn load(repo: &Path) -> Result<Config> {
     let file = read_file(repo)?;
@@ -320,5 +359,25 @@ mod tests {
         let c = load(r.path()).unwrap();
         assert_eq!(c.setup.as_deref(), Some("npm ci"));
         assert_eq!(c.test, None);
+    }
+
+    #[test]
+    fn only_exact_node_versions_are_pins() {
+        assert_eq!(pinned_node(repo(&[]).path()), None);
+        assert_eq!(
+            pinned_node(repo(&[(".nvmrc", "24.20.0\n")]).path()).as_deref(),
+            Some("24.20.0")
+        );
+        assert_eq!(
+            pinned_node(repo(&[(".node-version", "v22.1.3")]).path()).as_deref(),
+            Some("22.1.3")
+        );
+        for loose in ["lts/*", "24", "24.20", "node", "24.x.0", ""] {
+            assert_eq!(
+                pinned_node(repo(&[(".nvmrc", loose)]).path()),
+                None,
+                "{loose}"
+            );
+        }
     }
 }

@@ -16,6 +16,7 @@ use crate::project::{
 };
 use crate::queue;
 use crate::services;
+use crate::spares;
 use crate::sys;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
@@ -77,7 +78,18 @@ fn run_setup(dir: &Path, setup: &str, budget: Option<Instant>) -> Result<()> {
         Some(left) if left < full => (left, true),
         _ => (full, false),
     };
-    let mut child = Command::new("sh")
+    let mut cmd = Command::new("sh");
+    if let Some((version, bin)) = config::pinned_node_bin(dir) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let entries = std::iter::once(bin).chain(std::env::split_paths(&path));
+        if let Ok(joined) = std::env::join_paths(entries) {
+            progress(format!(
+                "setup uses Node {version}, the version the repository pins (from nvm)"
+            ));
+            cmd.env("PATH", joined);
+        }
+    }
+    let mut child = cmd
         .arg("-c")
         .arg(setup)
         .current_dir(dir)
@@ -380,7 +392,10 @@ pub fn init(o: InitOptions) -> Result<InitReport> {
         created_at: sys::now(),
         layers: vec![rel.to_string()],
     });
-    Project::create(dir.clone(), state)?;
+    let created = Project::create(dir.clone(), state)?;
+    // So that the first sessions do not wait for a clone either.
+    spares::fill_in_background(&created);
+    drop(created);
     Ok(InitReport {
         project: dir,
         source,
@@ -767,6 +782,7 @@ pub fn refresh(dir: &Path, force: bool, limits: RefreshLimits) -> Result<Refresh
         layers,
     });
     p.save()?;
+    spares::fill_in_background(&p);
     Ok(RefreshReport {
         up_to_date: false,
         generation: id,
@@ -1030,6 +1046,11 @@ fn create(p: &mut Project, name: &str, unique: bool, origin: &Origin) -> Result<
                 let g = p.latest().clone();
                 let lowers = match p.state.backend {
                     Backend::Overlay => g.layers.clone(),
+                    // A spare made ahead of time is one rename; without one,
+                    // clone now (time grows with the number of files).
+                    Backend::Clone if spares::enabled(p) && spares::take(p, g.id, &path) => {
+                        Vec::new()
+                    }
                     Backend::Clone => {
                         let src = p.abs(&g.layers[0]);
                         copy_new_session(p, name, slow, Some(g.layers[0].clone()), || {
@@ -1148,6 +1169,9 @@ fn create(p: &mut Project, name: &str, unique: bool, origin: &Origin) -> Result<
     };
     p.state.sessions.insert(name.to_string(), session.clone());
     p.save()?;
+    if matches!(origin, Origin::Template) {
+        spares::fill_in_background(p);
+    }
     Ok(SessionInfo {
         name: name.to_string(),
         path,

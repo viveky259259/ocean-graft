@@ -121,6 +121,9 @@ them. Errors set `isError` and say how to fix the problem.
 
 `ocean-graft.toml` at the repository root, all keys optional. Without it, ocean-graft
 detects the setup, test and preview commands from the lockfile and manifest.
+`ocean-graft init` reads it too (its flags win), as does the first fork
+through a hook or MCP; `--no-setup` builds a template without installing
+anything.
 
 ```toml
 setup = "npm ci"            # makes the template warm
@@ -140,6 +143,40 @@ effect at the next template refresh. Setup is killed after
 remembered for its commit: forks use the last good template (reporting
 `refresh_error`) and do not retry the same commit for ten minutes, or until
 `ocean-graft refresh`.
+
+Setup runs with the Node version the repository pins in `.nvmrc` or
+`.node-version` (an exact version such as `24.20.0`) first on PATH, when
+nvm has it installed (`$NVM_DIR`, else `~/.nvm`). An engine-strict
+repository would otherwise refuse to install under whatever Node the
+agent's shell has, and no template could be built.
+
+## Spares
+
+On the clone backend a session is a clone of the whole template, and a
+clone's time grows with the number of entries: installed dependencies are
+most of them (ocean-platform: 49,000 entries, about 0.5 s, against 25 ms
+without `node_modules`; cloning parts in parallel threads is slower on
+APFS). So ocean-graft keeps spare clones of the latest template in
+`spares/`, made in a detached `ocean-graft fill-spares` after `init`,
+`refresh` and every `new`, and a `new` (or a `fork` from the repository)
+takes one with `rename(2)`. A spare gets its final name only once complete,
+and a rename is atomic, so a half-made spare is never handed out and two
+sessions never get the same one. Spares of an older generation are never
+used; the next fill or `gc` removes them. Only where clones are cheap (APFS,
+reflinks): there a spare costs metadata (about 27 MB for ocean-platform).
+`OCEAN_GRAFT_SPARES` sets how many (default 2; 0 turns them off and the next
+fill removes them). A fork of a session and a checkpoint copy live state, so
+they still clone, and their time still grows with the number of files.
+
+On APFS a large clone stalls every rename on the volume (files and
+directories, anywhere on it) until it is done: about 0.4 s for
+ocean-platform's 49,000 entries, measured. Taking a spare is a rename, so a
+background fill waits until no spare has been taken for 2 s (at most 60 s)
+before it clones: a burst of new sessions gets the spares at rename speed
+and the fill runs after it. Sessions beyond the spares in a burst clone as
+before. The fill's own clones still stall other renames on the volume
+(git's index and ref updates, editors' saves) for that long, as every
+clone-backend fork and checkpoint already does.
 
 ## Land, step by step
 

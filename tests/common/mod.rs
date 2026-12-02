@@ -166,6 +166,13 @@ impl Env {
             .env("OCEAN_GRAFT_HOME", self.home())
             .env_remove("OCEAN_GRAFT_PROJECT")
             .env_remove("CLAUDE_PROJECT_DIR")
+            // No background spare fillers outliving a test's directory, unless
+            // a test asks for them (or OCEAN_GRAFT_TEST_SPARES runs the whole
+            // suite with them).
+            .env(
+                "OCEAN_GRAFT_SPARES",
+                std::env::var("OCEAN_GRAFT_TEST_SPARES").unwrap_or_else(|_| "0".into()),
+            )
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
             .env("GIT_COMMITTER_NAME", "Test")
