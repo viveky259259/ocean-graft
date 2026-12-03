@@ -11,7 +11,9 @@
 mod common;
 
 use common::*;
+use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// A setup that "installs" into the ignored deps/ directory.
@@ -161,6 +163,47 @@ fn clones_are_cheap(env: &Env) -> bool {
     fs::read_to_string(env.project_dir().join(".reflink")).is_ok_and(|v| v.trim() == "yes")
 }
 
+/// Each spare's name with its inode. rename(2) keeps a directory's inode,
+/// so a session taken from a spare has that spare's; a clone gets a new one.
+fn spare_inodes(env: &Env) -> BTreeMap<String, u64> {
+    spares_of(env)
+        .into_iter()
+        .map(|name| {
+            let ino = fs::metadata(env.project_dir().join("spares").join(&name))
+                .unwrap()
+                .ino();
+            (name, ino)
+        })
+        .collect()
+}
+
+/// Run `new` and require that it took one of the spares (rather than
+/// cloning the template), returning that spare's name.
+fn new_takes_a_spare(env: &Env, name: &str) -> String {
+    let before = spare_inodes(env);
+    assert!(!before.is_empty(), "no spares to take");
+    let out = with_spares(env, "2", &["new", name]);
+    let ino = fs::metadata(session_dir(env, name)).unwrap().ino();
+    let taken: Vec<&String> = before
+        .iter()
+        .filter(|(_, i)| **i == ino)
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(
+        taken.len(),
+        1,
+        "{name} is not one of the spares {before:?}:\n{out}"
+    );
+    // ...and that spare is gone from the pool (a background fill only adds).
+    let after = spares_of(env);
+    assert!(
+        !after.contains(taken[0]),
+        "{} is still a spare: {after:?}",
+        taken[0]
+    );
+    taken[0].clone()
+}
+
 fn wait_for_fillers(env: &Env) {
     with_spares(env, "2", &["fill-spares", "--wait"]);
 }
@@ -183,9 +226,10 @@ fn new_sessions_take_spares_and_the_pool_follows_the_template() {
     assert_eq!(spares.len(), 2, "{spares:?}");
     assert!(spares.iter().all(|s| s.starts_with("g1.")), "{spares:?}");
 
-    // `new` takes one (the pool is down to one until it is filled again)...
-    let taken = with_spares(&env, "2", &["new", "a"]);
-    assert!(taken.contains("Created a from template g1"), "{taken}");
+    // `new` takes one: the session is that spare, moved (the pool is down
+    // to one until it is filled again)...
+    let taken = new_takes_a_spare(&env, "a");
+    assert!(taken.starts_with("g1."), "{taken}");
     let a = session_dir(&env, "a");
     assert_eq!(read(a.join("deps/marker")), "installed\n");
     assert_eq!(
@@ -197,7 +241,7 @@ fn new_sessions_take_spares_and_the_pool_follows_the_template() {
     fs::write(a.join("deps/marker"), "changed in a\n").unwrap();
     wait_for_fillers(&env);
     assert_eq!(spares_of(&env).len(), 2);
-    with_spares(&env, "2", &["new", "b"]);
+    new_takes_a_spare(&env, "b");
     assert_eq!(
         read(session_dir(&env, "b").join("deps/marker")),
         "installed\n"
@@ -208,8 +252,15 @@ fn new_sessions_take_spares_and_the_pool_follows_the_template() {
     fs::write(repo.join("src/new.txt"), "generation two\n").unwrap();
     env.git(&repo, &["add", "-A"]);
     env.git(&repo, &["commit", "-q", "-m", "g2"]);
+    wait_for_fillers(&env);
+    let old_spares = spare_inodes(&env);
     with_spares(&env, "2", &["refresh"]);
     with_spares(&env, "2", &["new", "c"]);
+    let c_ino = fs::metadata(session_dir(&env, "c")).unwrap().ino();
+    assert!(
+        old_spares.values().all(|i| *i != c_ino),
+        "c was given a g1 spare: {old_spares:?}"
+    );
     assert_eq!(
         read(session_dir(&env, "c").join("src/new.txt")),
         "generation two\n"
@@ -222,6 +273,7 @@ fn new_sessions_take_spares_and_the_pool_follows_the_template() {
     // Turned off: the pool is removed, and sessions are cloned as before.
     with_spares(&env, "0", &["fill-spares", "--wait"]);
     assert!(!env.project_dir().join("spares").exists());
+    assert!(!env.project_dir().join(".spares-removed").exists());
     with_spares(&env, "0", &["new", "d"]);
     assert_eq!(
         read(session_dir(&env, "d").join("deps/marker")),

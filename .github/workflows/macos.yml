@@ -41,3 +41,12 @@ jobs:
           node-version: 22
       - name: Mac test
         run: demo/mac-test.sh
+      # The test harness turns spares off (no background fillers outliving a
+      # test), but on APFS the default is 2 spares. Run the suite again with
+      # them on, so hooks, MCP forks, the sweep and land are also tested the
+      # way a Mac runs them. Linux CI can't do this: spares exist only where
+      # clones are cheap, and its runners' ext4 has no reflinks.
+      - name: Tests with spares on (the macOS default)
+        env:
+          OCEAN_GRAFT_TEST_SPARES: "2"
+        run: cargo test --release -- --test-threads=4

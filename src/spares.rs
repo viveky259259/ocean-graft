@@ -29,6 +29,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 const DIR: &str = "spares";
+/// Where a pool being removed is moved first (see `fill`).
+const REMOVED: &str = ".spares-removed";
 const DEFAULT: usize = 2;
 const MAX: usize = 16;
 
@@ -170,10 +172,19 @@ pub fn fill(dir: &Path, wait: bool) -> Result<usize> {
         let (generation, template) = {
             let p = Project::open(dir.to_path_buf())?;
             if !enabled(&p) {
-                drop(p);
                 // Turned off (or never possible here): nothing may be left.
-                if spares.exists() {
-                    sys::remove_tree(&spares).ok();
+                // The pool is moved aside while the project lock is held
+                // (spares are taken under it), so a `new` sees all of it or
+                // none of it, never a spare half deleted; then it is removed
+                // without holding anyone up. One filler at a time (we hold
+                // spares.lock), so a leftover of this name is from a filler
+                // that died.
+                let aside = dir.join(REMOVED);
+                sys::remove_tree(&aside).ok();
+                let moved = spares.exists() && std::fs::rename(&spares, &aside).is_ok();
+                drop(p);
+                if moved {
+                    sys::remove_tree(&aside).ok();
                 }
                 return Ok(made);
             }
