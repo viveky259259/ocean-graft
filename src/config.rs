@@ -25,6 +25,10 @@ pub struct FileConfig {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
     pub setup: Option<String>,
+    /// The setup was detected from a lockfile (not written in
+    /// ocean-graft.toml) and installs into the working tree, so every
+    /// session carries a copy: it runs only where clones are cheap.
+    pub setup_needs_cheap_clones: bool,
     pub test: Option<String>,
     pub preview: Option<String>,
     pub copy: Vec<String>,
@@ -139,27 +143,33 @@ fn package_scripts(repo: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub fn detect_setup(repo: &Path) -> Option<String> {
+/// A setup command detected from the repository's lockfile, and whether it
+/// installs into the working tree (node_modules) or only fills a cache
+/// outside it (cargo fetch, go mod download).
+///
+/// Python lockfiles (uv.lock, poetry.lock) are not detected: a virtualenv
+/// holds absolute paths (script shebangs, editable installs) into the
+/// template, so in a session `.venv/bin/pytest` would run the template's
+/// interpreter against the template's sources, not the session's. Such a
+/// setup has to be given explicitly.
+pub fn detect_setup(repo: &Path) -> Option<(String, bool)> {
     let has = |f: &str| repo.join(f).exists();
-    if has("pnpm-lock.yaml") {
-        Some("pnpm install --frozen-lockfile".into())
+    let (command, into_tree) = if has("pnpm-lock.yaml") {
+        ("pnpm install --frozen-lockfile", true)
     } else if has("yarn.lock") {
-        Some("yarn install --frozen-lockfile".into())
+        ("yarn install --frozen-lockfile", true)
     } else if has("bun.lock") || has("bun.lockb") {
-        Some("bun install --frozen-lockfile".into())
+        ("bun install --frozen-lockfile", true)
     } else if has("package-lock.json") {
-        Some("npm ci".into())
-    } else if has("uv.lock") {
-        Some("uv sync --frozen".into())
-    } else if has("poetry.lock") {
-        Some("poetry install --no-root".into())
+        ("npm ci", true)
     } else if has("Cargo.lock") {
-        Some("cargo fetch".into())
+        ("cargo fetch", false)
     } else if has("go.sum") {
-        Some("go mod download".into())
+        ("go mod download", false)
     } else {
-        None
-    }
+        return None;
+    };
+    Some((command.to_string(), into_tree))
 }
 
 pub fn detect_test(repo: &Path) -> Option<String> {
@@ -239,11 +249,44 @@ pub fn pinned_node_bin(repo: &Path) -> Option<(String, std::path::PathBuf)> {
     bin.join("node").is_file().then_some((version, bin))
 }
 
+/// PATH for commands run in `dir` (setup, exec, run, services): the pinned
+/// Node's bin directory first, when the repository pins one and nvm has it.
+/// Ok(None) when nothing is pinned; Err with a one-line explanation when a
+/// version is pinned but nvm does not have it (the Node on PATH is used).
+pub fn path_with_pinned_node(
+    dir: &Path,
+) -> std::result::Result<Option<(String, std::ffi::OsString)>, String> {
+    let Some(version) = pinned_node(dir) else {
+        return Ok(None);
+    };
+    let Some((version, bin)) = pinned_node_bin(dir) else {
+        return Err(format!(
+            "the repository pins Node {version} (.nvmrc or .node-version), but nvm has no v{version}; using the Node on PATH (install it with: nvm install {version})"
+        ));
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let entries = std::iter::once(bin).chain(std::env::split_paths(&path));
+    match std::env::join_paths(entries) {
+        Ok(joined) => Ok(Some((version, joined))),
+        Err(_) => Err(format!(
+            "the repository pins Node {version}, but its nvm directory cannot be put on PATH; using the Node on PATH"
+        )),
+    }
+}
+
 /// The file's values, with detection for anything it leaves out.
 pub fn load(repo: &Path) -> Result<Config> {
     let file = read_file(repo)?;
+    let (setup, setup_needs_cheap_clones) = match file.setup {
+        Some(setup) => (Some(setup), false),
+        None => match detect_setup(repo) {
+            Some((command, into_tree)) => (Some(command), into_tree),
+            None => (None, false),
+        },
+    };
     Ok(Config {
-        setup: file.setup.or_else(|| detect_setup(repo)),
+        setup,
+        setup_needs_cheap_clones,
         test: file.test.or_else(|| detect_test(repo)),
         preview: file.preview.or_else(|| detect_preview(repo)),
         copy: file.copy,
@@ -316,7 +359,8 @@ mod tests {
         assert_eq!(c.test.as_deref(), Some("go test ./..."));
         let py = repo(&[("pyproject.toml", ""), ("uv.lock", "")]);
         let c = load(py.path()).unwrap();
-        assert_eq!(c.setup.as_deref(), Some("uv sync --frozen"));
+        // Not detected: a virtualenv points into the template.
+        assert_eq!(c.setup, None);
         assert_eq!(c.test.as_deref(), Some("uv run pytest"));
     }
 
@@ -359,6 +403,39 @@ mod tests {
         let c = load(r.path()).unwrap();
         assert_eq!(c.setup.as_deref(), Some("npm ci"));
         assert_eq!(c.test, None);
+    }
+
+    #[test]
+    fn only_detected_installs_into_the_tree_need_cheap_clones() {
+        let c = load(repo(&[("package-lock.json", "{}")]).path()).unwrap();
+        assert_eq!(c.setup.as_deref(), Some("npm ci"));
+        assert!(c.setup_needs_cheap_clones);
+        for (lock, cmd) in [("Cargo.lock", "cargo fetch"), ("go.sum", "go mod download")] {
+            let c = load(repo(&[(lock, "")]).path()).unwrap();
+            assert_eq!(c.setup.as_deref(), Some(cmd));
+            assert!(
+                !c.setup_needs_cheap_clones,
+                "{cmd} writes nothing into the tree"
+            );
+        }
+        for lock in ["uv.lock", "poetry.lock"] {
+            let c = load(repo(&[(lock, "")]).path()).unwrap();
+            assert_eq!(
+                c.setup, None,
+                "{lock}: a virtualenv points into the template"
+            );
+        }
+        // Written in the file: always run, whatever it is.
+        let c = load(
+            repo(&[
+                ("package-lock.json", "{}"),
+                ("ocean-graft.toml", "setup = \"uv sync --frozen\"\n"),
+            ])
+            .path(),
+        )
+        .unwrap();
+        assert_eq!(c.setup.as_deref(), Some("uv sync --frozen"));
+        assert!(!c.setup_needs_cheap_clones);
     }
 
     #[test]

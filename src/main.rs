@@ -487,15 +487,18 @@ fn cmd_init(args: InitArgs) -> Result<()> {
     // Without this a template built here had no dependencies installed, so
     // nothing could run in its sessions.
     let cfg = config::load(&git::toplevel(&repo)?)?;
-    let setup = if args.no_setup {
-        None
-    } else {
-        args.setup.or(cfg.setup)
+    // An explicit --setup always runs; a detected one follows the same rule
+    // as first use (installs into the tree only where clones are cheap).
+    let (setup, setup_needs_cheap_clones) = match (args.no_setup, args.setup) {
+        (true, _) => (None, false),
+        (false, Some(setup)) => (Some(setup), false),
+        (false, None) => (cfg.setup, cfg.setup_needs_cheap_clones),
     };
     let r = ops::init(ops::InitOptions {
         repo,
         branch: args.branch,
         setup,
+        setup_needs_cheap_clones,
         setup_inputs: if args.setup_inputs.is_empty() {
             cfg.setup_inputs
         } else {
@@ -517,9 +520,10 @@ fn cmd_init(args: InitArgs) -> Result<()> {
         r.backend,
         sys::human_duration(std::time::Duration::from_millis(r.elapsed_ms))
     );
-    match &r.setup {
-        Some(setup) => println!("Setup: {setup}"),
-        None => println!(
+    match (&r.setup, &r.setup_skipped) {
+        (Some(setup), _) => println!("Setup: {setup}"),
+        (None, Some(skipped)) => println!("Setup: none. {}", ops::skipped_setup_hint(skipped)),
+        (None, None) => println!(
             "Setup: none, so sessions have no installed dependencies (give one with --setup or in ocean-graft.toml)"
         ),
     }
@@ -1021,6 +1025,16 @@ fn session_command(
         .env("OCEAN_GRAFT_SESSION", name)
         .env("OCEAN_GRAFT_PORT", port.to_string())
         .env("OCEAN_GRAFT_PROJECT", project_dir);
+    // The Node version the repository pins, as setup used: dependencies
+    // installed under one Node (engine checks, native modules) can fail
+    // under another.
+    match config::path_with_pinned_node(path) {
+        Ok(Some((_, pinned))) => {
+            cmd.env("PATH", pinned);
+        }
+        Ok(None) => {}
+        Err(why) => ops::progress(why),
+    }
     if std::env::var_os("PORT").is_none() {
         cmd.env("PORT", port.to_string());
     }

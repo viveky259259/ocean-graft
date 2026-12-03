@@ -3,8 +3,15 @@
 //! - `init` without --setup takes the setup command from ocean-graft.toml or
 //!   the lockfile, as first use through hooks and MCP already did. Before,
 //!   it ran none, so a session had no dependencies and nothing could run.
-//! - Setup runs with the Node version the repository pins (.nvmrc) when nvm
-//!   has it: an engine-strict repository refuses any other.
+//!   One rule on every path (CLI init, hooks, MCP, refresh): a detected
+//!   setup that installs into the tree (node_modules) runs only where clones
+//!   are cheap, since elsewhere every session would copy it; one that writes
+//!   nothing into the tree (cargo fetch, go mod download) runs everywhere;
+//!   an explicit one (ocean-graft.toml, --setup) always runs. Python
+//!   lockfiles are not detected: a virtualenv points into the template.
+//! - Setup, exec, run and services use the Node version the repository pins
+//!   (.nvmrc) when nvm has it: an engine-strict repository refuses any
+//!   other. A pin nvm lacks is reported.
 //! - Spares: clones of the template made ahead of time, so `new` is a rename
 //!   however many files the dependencies add.
 
@@ -336,4 +343,298 @@ fn spares_are_hidden_from_sandboxed_commands() {
         "a sandboxed command read {}",
         Path::new(&target).display()
     );
+}
+
+/// A tool stub on PATH that records it ran by writing into the tree.
+fn stub_path(env: &Env, tools: &[(&str, &str)]) -> String {
+    let bin = env.root.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (name, dir) in tools {
+        let stub = bin.join(name);
+        fs::write(
+            &stub,
+            format!("#!/bin/sh\nmkdir -p {dir} && echo \"{name} $*\" > {dir}/marker\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&stub, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn commit_files(env: &Env, files: &[(&str, &str)]) {
+    let repo = env.repo();
+    for (name, body) in files {
+        fs::write(repo.join(name), body).unwrap();
+    }
+    env.git(&repo, &["add", "-A"]);
+    env.git(&repo, &["commit", "-q", "-m", "files"]);
+}
+
+/// `ocean-graft args` in the repository with extra environment, requiring success.
+fn run_with(env: &Env, vars: &[(&str, &str)], args: &[&str]) -> std::process::Output {
+    let mut cmd = env.command(BIN, &env.repo());
+    for (k, v) in vars {
+        cmd.env(k, v);
+    }
+    let out = cmd.args(args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "ocean-graft {args:?} failed:\n{}{}",
+        stdout(&out),
+        stderr(&out)
+    );
+    out
+}
+
+const FULL_COPIES: (&str, &str) = ("OCEAN_GRAFT_TEST_FULL_COPIES", "1");
+
+#[test]
+fn a_detected_install_into_the_tree_runs_only_where_clones_are_cheap() {
+    // Where clones are full copies: skipped, with the way to turn it on.
+    let env = Env::new(6516);
+    commit_files(&env, &[("package-lock.json", "{}")]);
+    let path = stub_path(&env, &[("npm", "node_modules")]);
+    let out = run_with(&env, &[("PATH", &path), FULL_COPIES], &["init"]);
+    let text = stdout(&out);
+    assert!(text.contains("Setup: none."), "{text}");
+    assert!(text.contains("`npm ci` was detected but not run"), "{text}");
+    assert!(
+        text.contains("setup = \"npm ci\" in ocean-graft.toml"),
+        "{text}"
+    );
+    assert_eq!(env.state()["setup"], serde_json::Value::Null);
+    run_with(&env, &[("PATH", &path), FULL_COPIES], &["new", "a"]);
+    assert!(!session_dir(&env, "a").join("node_modules").exists());
+
+    // A refresh after ocean-graft.toml changes applies the same rule.
+    commit_files(&env, &[("ocean-graft.toml", "test = \"true\"\n")]);
+    run_with(&env, &[("PATH", &path), FULL_COPIES], &["refresh"]);
+    run_with(&env, &[("PATH", &path), FULL_COPIES], &["new", "b"]);
+    assert!(!session_dir(&env, "b").join("node_modules").exists());
+    assert_eq!(env.state()["setup"], serde_json::Value::Null);
+
+    // Where clones are cheap (APFS, reflinks, the overlay backend): it runs.
+    let env = Env::new(6518);
+    commit_files(&env, &[("package-lock.json", "{}")]);
+    let path = stub_path(&env, &[("npm", "node_modules")]);
+    let out = run_with(&env, &[("PATH", &path)], &["init"]);
+    run_with(&env, &[("PATH", &path)], &["new", "a"]);
+    let installed = session_dir(&env, "a").join("node_modules/marker");
+    if clones_are_cheap(&env) || env.state()["backend"] == "overlay" {
+        assert!(stdout(&out).contains("Setup: npm ci"), "{}", stdout(&out));
+        assert_eq!(read(installed), "npm ci\n");
+    } else {
+        // Linux CI as a normal user: ext4 has no reflinks.
+        assert!(
+            stdout(&out).contains("was detected but not run"),
+            "{}",
+            stdout(&out)
+        );
+        assert!(!installed.exists());
+    }
+}
+
+#[test]
+fn first_use_through_mcp_follows_the_same_rule() {
+    let env = Env::new(6520);
+    commit_files(&env, &[("package-lock.json", "{}")]);
+    let path = stub_path(&env, &[("npm", "node_modules")]);
+    let out = run_with(
+        &env,
+        &[("PATH", &path), FULL_COPIES],
+        &["api", "fork", r#"{"name":"a"}"#],
+    );
+    assert!(
+        stderr(&out).contains("`npm ci` was detected but not run"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!session_dir(&env, "a").join("node_modules").exists());
+    assert_eq!(env.state()["setup"], serde_json::Value::Null);
+}
+
+#[test]
+fn setups_that_write_nothing_into_the_tree_and_explicit_ones_always_run() {
+    // cargo fetch fills a cache outside the tree: run even with full copies.
+    let env = Env::new(6522);
+    commit_files(&env, &[("Cargo.lock", "# lock\n")]);
+    let path = stub_path(&env, &[("cargo", "deps")]);
+    let out = run_with(&env, &[("PATH", &path), FULL_COPIES], &["init"]);
+    assert!(
+        stdout(&out).contains("Setup: cargo fetch"),
+        "{}",
+        stdout(&out)
+    );
+
+    // An explicit setup in ocean-graft.toml always runs.
+    let env = Env::new(6524);
+    commit_files(&env, &[("package-lock.json", "{}")]);
+    commit_config(&env, &format!("setup = {SETUP:?}\n"));
+    let out = run_with(&env, &[FULL_COPIES], &["init"]);
+    assert!(
+        stdout(&out).contains(&format!("Setup: {SETUP}")),
+        "{}",
+        stdout(&out)
+    );
+    run_with(&env, &[FULL_COPIES], &["new", "a"]);
+    assert_eq!(
+        read(session_dir(&env, "a").join("deps/marker")),
+        "installed\n"
+    );
+
+    // So does --setup.
+    let env = Env::new(6526);
+    commit_files(&env, &[("package-lock.json", "{}")]);
+    let path = stub_path(&env, &[("npm", "node_modules")]);
+    run_with(
+        &env,
+        &[("PATH", &path), FULL_COPIES],
+        &["init", "--setup", "npm ci"],
+    );
+    run_with(&env, &[("PATH", &path), FULL_COPIES], &["new", "a"]);
+    assert_eq!(
+        read(session_dir(&env, "a").join("node_modules/marker")),
+        "npm ci\n"
+    );
+}
+
+#[test]
+fn python_lockfiles_are_not_detected_but_an_explicit_setup_runs() {
+    // A virtualenv holds absolute paths into the template: a session's
+    // .venv/bin/pytest would run the template's interpreter and sources.
+    let env = Env::new(6528);
+    commit_files(&env, &[("pyproject.toml", ""), ("uv.lock", "")]);
+    let path = stub_path(&env, &[("uv", ".venv"), ("poetry", ".venv")]);
+    let out = run_with(&env, &[("PATH", &path)], &["init"]);
+    assert!(
+        stdout(&out).contains("Setup: none, so sessions"),
+        "{}",
+        stdout(&out)
+    );
+    run_with(&env, &[("PATH", &path)], &["new", "a"]);
+    assert!(!session_dir(&env, "a").join(".venv").exists());
+
+    let env = Env::new(6530);
+    commit_files(&env, &[("pyproject.toml", ""), ("poetry.lock", "")]);
+    let path = stub_path(&env, &[("poetry", ".venv")]);
+    let out = run_with(
+        &env,
+        &[("PATH", &path)],
+        &["api", "fork", r#"{"name":"a"}"#],
+    );
+    assert!(
+        !session_dir(&env, "a").join(".venv").exists(),
+        "{}",
+        stderr(&out)
+    );
+
+    let env = Env::new(6532);
+    commit_files(&env, &[("pyproject.toml", ""), ("uv.lock", "")]);
+    commit_config(&env, "setup = \"uv sync --frozen\"\n");
+    let path = stub_path(&env, &[("uv", ".venv")]);
+    run_with(&env, &[("PATH", &path)], &["init"]);
+    run_with(&env, &[("PATH", &path)], &["new", "a"]);
+    assert_eq!(
+        read(session_dir(&env, "a").join(".venv/marker")),
+        "uv sync --frozen\n"
+    );
+}
+
+/// A fake nvm with Node `version` installed, whose `node` prints where it is from.
+fn fake_nvm(env: &Env, version: &str) -> PathBuf {
+    let nvm = env.root.path().join("nvm");
+    let bin = nvm.join(format!("versions/node/v{version}/bin"));
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        bin.join("node"),
+        format!("#!/bin/sh\necho v{version}-from-nvm\n"),
+    )
+    .unwrap();
+    fs::set_permissions(
+        bin.join("node"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    nvm
+}
+
+#[test]
+fn exec_run_and_services_use_the_pinned_node() {
+    let env = Env::new(6534);
+    let nvm = fake_nvm(&env, "24.20.0");
+    let nvm = nvm.to_str().unwrap();
+    commit_files(&env, &[(".nvmrc", "24.20.0\n")]);
+    run_with(&env, &[("NVM_DIR", nvm)], &["init", "--no-setup"]);
+    run_with(&env, &[("NVM_DIR", nvm)], &["new", "a"]);
+
+    let out = run_with(&env, &[("NVM_DIR", nvm)], &["exec", "a", "--", "node"]);
+    assert_eq!(stdout(&out), "v24.20.0-from-nvm\n", "{}", stderr(&out));
+    let out = run_with(
+        &env,
+        &[("NVM_DIR", nvm)],
+        &["exec", "a", "--", "sh", "-c", "node"],
+    );
+    assert_eq!(stdout(&out), "v24.20.0-from-nvm\n", "{}", stderr(&out));
+    let out = run_with(&env, &[("NVM_DIR", nvm)], &["run", "a", "--", "node"]);
+    assert!(
+        stdout(&out).contains("v24.20.0-from-nvm"),
+        "{}",
+        stdout(&out)
+    );
+
+    run_with(
+        &env,
+        &[("NVM_DIR", nvm)],
+        &[
+            "serve",
+            "a",
+            "--",
+            "sh",
+            "-c",
+            "node > node.txt; exec sleep 300",
+        ],
+    );
+    let written = session_dir(&env, "a").join("node.txt");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while read_or_empty(&written).is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(read(&written), "v24.20.0-from-nvm\n");
+    env.ocean_graft(&["stop", "a"]);
+}
+
+#[test]
+fn a_pin_nvm_does_not_have_is_reported_and_the_node_on_path_is_used() {
+    let env = Env::new(6536);
+    let nvm = fake_nvm(&env, "22.1.0"); // not the pinned version
+    let nvm = nvm.to_str().unwrap();
+    commit_files(&env, &[(".nvmrc", "24.20.0\n")]);
+    let path = stub_path(&env, &[]);
+    fs::write(
+        env.root.path().join("bin/node"),
+        "#!/bin/sh\necho node-on-path\n",
+    )
+    .unwrap();
+    fs::set_permissions(
+        env.root.path().join("bin/node"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    commit_config(&env, "setup = \"mkdir -p deps && node > deps/node\"\n");
+    let vars = [("NVM_DIR", nvm), ("PATH", path.as_str())];
+    let out = run_with(&env, &vars, &["init"]);
+    let why = "pins Node 24.20.0 (.nvmrc or .node-version), but nvm has no v24.20.0; using the Node on PATH (install it with: nvm install 24.20.0)";
+    assert!(stderr(&out).contains(why), "{}", stderr(&out));
+    run_with(&env, &vars, &["new", "a"]);
+    assert_eq!(
+        read(session_dir(&env, "a").join("deps/node")),
+        "node-on-path\n"
+    );
+    let out = run_with(&env, &vars, &["exec", "a", "--", "node"]);
+    assert_eq!(stdout(&out), "node-on-path\n");
+    assert!(stderr(&out).contains(why), "{}", stderr(&out));
+}
+
+fn read_or_empty(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_default()
 }

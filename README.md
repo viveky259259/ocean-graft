@@ -119,7 +119,7 @@ MIT; see [`LICENSE`](LICENSE).
 
 | Command | What it does |
 |---|---|
-| `init [repo] [--setup CMD \| --no-setup] [--copy .env] [--backend overlay\|clone]` | Clone the repo into a template and run the setup command in it once. Without `--setup`, the command comes from `ocean-graft.toml` or is detected from the lockfile (`pnpm install --frozen-lockfile`, `npm ci`, ...), so sessions start with dependencies installed |
+| `init [repo] [--setup CMD \| --no-setup] [--copy .env] [--backend overlay\|clone]` | Clone the repo into a template and run the setup command in it once. Without `--setup`, the command comes from `ocean-graft.toml` or is detected from the lockfile (`pnpm install --frozen-lockfile`, `npm ci`, `cargo fetch`, ...), so sessions start with dependencies installed. A detected install into the tree (`node_modules`) runs only where clones are cheap (APFS, reflinks, overlay); elsewhere `init` prints how to turn it on. Python lockfiles are not detected (a virtualenv points into the template); give that setup explicitly |
 | `new NAME` | Create a session from the latest template, on branch `ocean-graft/NAME` |
 | `fork SOURCE NAME` | Copy a session as it is now, including uncommitted and ignored files |
 | `ls` / `status NAME` | Commits, uncommitted files, and the bytes each session stores |

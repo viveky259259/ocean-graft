@@ -144,11 +144,33 @@ remembered for its commit: forks use the last good template (reporting
 `refresh_error`) and do not retry the same commit for ten minutes, or until
 `ocean-graft refresh`.
 
-Setup runs with the Node version the repository pins in `.nvmrc` or
-`.node-version` (an exact version such as `24.20.0`) first on PATH, when
-nvm has it installed (`$NVM_DIR`, else `~/.nvm`). An engine-strict
-repository would otherwise refuse to install under whatever Node the
-agent's shell has, and no template could be built.
+A setup detected from a lockfile follows one rule on every path (CLI
+`init`, first use through hooks or MCP, and a refresh after
+ocean-graft.toml changes):
+- An install into the working tree (`pnpm`/`yarn`/`bun install`, `npm ci`)
+  runs only where clones are cheap: APFS, a reflink filesystem, or the
+  overlay backend. Elsewhere each session would carry a full copy of
+  `node_modules`, so it is skipped and `init` prints the one line that
+  turns it on (`setup` in ocean-graft.toml, or `--setup`).
+- `cargo fetch` and `go mod download` fill caches outside the tree, so they
+  run everywhere.
+- Python lockfiles (`uv.lock`, `poetry.lock`) are not detected. A
+  virtualenv holds absolute paths into the template (script shebangs,
+  editable installs), so in a session `.venv/bin/pytest` would run the
+  template's interpreter against the template's sources. An explicit
+  setup still runs. Projects built before this rule keep any `.venv`
+  their template already has until they are made again.
+- An explicit setup (ocean-graft.toml, `--setup`) always runs.
+
+Setup, and `exec`, `run` and services in a session, run with the Node
+version the repository pins in `.nvmrc` or `.node-version` (an exact
+version such as `24.20.0`) first on PATH, when nvm has it installed
+(`$NVM_DIR`, else `~/.nvm`). An engine-strict repository would otherwise
+refuse to install, or to run its tests, under whatever Node the agent's
+shell has, and native modules built under one Node can fail under
+another. When a version is pinned but nvm does not have it, ocean-graft
+says so (with the `nvm install` command) and uses the Node on PATH. Other
+version managers (fnm, volta, mise) are not looked at.
 
 ## Spares
 
