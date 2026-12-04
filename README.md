@@ -119,7 +119,7 @@ MIT; see [`LICENSE`](LICENSE).
 
 | Command | What it does |
 |---|---|
-| `init [repo] --setup CMD [--copy .env] [--backend overlay\|clone]` | Clone the repo into a template and run the setup command in it once |
+| `init [repo] [--setup CMD \| --no-setup] [--copy .env] [--backend overlay\|clone]` | Clone the repo into a template and run the setup command in it once. Without `--setup`, the command comes from `ocean-graft.toml` or is detected from the lockfile (`pnpm install --frozen-lockfile`, `npm ci`, `cargo fetch`, ...), so sessions start with dependencies installed. A detected install into the tree (`node_modules`) runs only where clones are cheap (APFS, reflinks, overlay); elsewhere `init` prints how to turn it on. Python lockfiles are not detected (a virtualenv points into the template); give that setup explicitly |
 | `new NAME` | Create a session from the latest template, on branch `ocean-graft/NAME` |
 | `fork SOURCE NAME` | Copy a session as it is now, including uncommitted and ignored files |
 | `ls` / `status NAME` | Commits, uncommitted files, and the bytes each session stores |
@@ -149,7 +149,7 @@ MIT; see [`LICENSE`](LICENSE).
 | Backend | Platform | How a session is made | Tested |
 |---|---|---|---|
 | `overlay` | Linux, as root | overlayfs: template layers are read-only lowers, the session is the upper dir. Constant time, stores only changes. | Yes: end-to-end tests and the live run below |
-| `clone` | macOS | One `clonefile(2)` call on the template directory (APFS copy-on-write). Grows with the number of entries. | Yes: the whole suite and `demo/mac-test.sh` on macOS 27 (Apple Silicon) |
+| `clone` | macOS | One `clonefile(2)` call on the template directory (APFS copy-on-write). Grows with the number of entries, so a `new` takes a spare clone made ahead of time instead (one rename). | Yes: the whole suite and `demo/mac-test.sh` on macOS 27 (Apple Silicon) |
 | `clone` | Linux, any user | `cp -a --reflink=auto`: shares blocks on XFS and btrfs, full copy elsewhere | Yes: end-to-end tests |
 
 `--sandbox` (on `exec` and `run`) confines a command to its session:
@@ -172,6 +172,7 @@ loopback for previews); see [`plugin/ARCHITECTURE.md`](plugin/ARCHITECTURE.md#ma
   layers/g1/        overlay: generation 1 template (clone + installed dependencies)
   layers/g2/        overlay: what changed in generation 2, on top of g1
   templates/gN/     clone backend: one full template per generation
+  spares/gN.*       clone backend: clones of the latest template made ahead of time
   sessions/NAME/    the session directory: an overlay mount, or a clone
   volumes/NAME/     overlay: the session's upper and work dirs, the only per-session storage
   checkpoints/      saved session states

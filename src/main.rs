@@ -27,6 +27,7 @@ mod ops;
 mod project;
 mod queue;
 mod services;
+mod spares;
 mod sys;
 mod tools;
 
@@ -121,6 +122,14 @@ enum Cmd {
     /// in the background when that takes longer than a hook may wait)
     #[command(hide = true)]
     Prepare { repo: PathBuf },
+    /// Make spare clones of the template ahead of time, so new sessions
+    /// are a rename (run by ocean-graft in the background)
+    #[command(hide = true)]
+    FillSpares {
+        /// Wait for a filler that is already running instead of leaving it the work
+        #[arg(long)]
+        wait: bool,
+    },
     /// Remove idle subagent sessions, saving their work (run by the plugin)
     #[command(hide = true)]
     Sweep {
@@ -263,9 +272,14 @@ struct InitArgs {
     /// Branch to track (default: the repository's current branch)
     #[arg(long)]
     branch: Option<String>,
-    /// Command that makes the template warm, run once inside it (e.g. "npm ci")
+    /// Command that makes the template warm, run once inside it (e.g. "npm ci").
+    /// Default: `setup` in ocean-graft.toml, else detected from the lockfile
+    /// (pnpm-lock.yaml: "pnpm install --frozen-lockfile", and so on)
     #[arg(long)]
     setup: Option<String>,
+    /// Build the template without running any setup command
+    #[arg(long, conflicts_with = "setup")]
+    no_setup: bool,
     /// On refresh, re-run --setup only when one of these files changed
     /// (default: common lockfiles and manifests)
     #[arg(long = "setup-input", value_name = "FILE")]
@@ -278,8 +292,9 @@ struct InitArgs {
     #[arg(long, value_enum)]
     backend: Option<Backend>,
     /// First port handed to sessions; each session gets a block of ten
-    #[arg(long, default_value_t = 4100, value_parser = clap::value_parser!(u16).range(1..=i64::from(ocean_graft_port_max())))]
-    port_base: u16,
+    /// (default: `port_base` in ocean-graft.toml, else 4100)
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..=i64::from(ocean_graft_port_max())))]
+    port_base: Option<u16>,
 }
 
 const fn ocean_graft_port_max() -> u16 {
@@ -331,6 +346,11 @@ fn run(cli: Cli) -> Result<i32> {
             print!("{}", agents::instructions());
             return Ok(0);
         }
+        Cmd::FillSpares { wait } => {
+            let dir = project::locate(cli.project.as_deref())?;
+            spares::fill(&dir, wait)?;
+            return Ok(0);
+        }
         Cmd::Prepare { repo } => {
             let dir = ops::ensure_project(&repo)?;
             ops::refresh(&dir, false, ops::RefreshLimits::default())?;
@@ -357,6 +377,7 @@ fn run(cli: Cli) -> Result<i32> {
         | Cmd::Mcp
         | Cmd::Hook { .. }
         | Cmd::Prepare { .. }
+        | Cmd::FillSpares { .. }
         | Cmd::Setup(_)
         | Cmd::Instructions => {
             unreachable!()
@@ -461,14 +482,35 @@ fn cmd_init(args: InitArgs) -> Result<()> {
         Some(repo) => repo,
         None => std::env::current_dir()?,
     };
+    // Flags win; anything they leave out comes from ocean-graft.toml and
+    // detection, as when a project is made on first use (hooks, MCP).
+    // Without this a template built here had no dependencies installed, so
+    // nothing could run in its sessions.
+    let cfg = config::load(&git::toplevel(&repo)?)?;
+    // An explicit --setup always runs; a detected one follows the same rule
+    // as first use (installs into the tree only where clones are cheap).
+    let (setup, setup_needs_cheap_clones) = match (args.no_setup, args.setup) {
+        (true, _) => (None, false),
+        (false, Some(setup)) => (Some(setup), false),
+        (false, None) => (cfg.setup, cfg.setup_needs_cheap_clones),
+    };
     let r = ops::init(ops::InitOptions {
         repo,
         branch: args.branch,
-        setup: args.setup,
-        setup_inputs: args.setup_inputs,
-        copy: args.copy,
-        backend: args.backend,
-        port_base: args.port_base,
+        setup,
+        setup_needs_cheap_clones,
+        setup_inputs: if args.setup_inputs.is_empty() {
+            cfg.setup_inputs
+        } else {
+            args.setup_inputs
+        },
+        copy: if args.copy.is_empty() {
+            cfg.copy
+        } else {
+            args.copy
+        },
+        backend: args.backend.or(cfg.backend),
+        port_base: args.port_base.or(cfg.port_base).unwrap_or(4100),
         setup_deadline: None,
     })?;
     println!(
@@ -478,6 +520,13 @@ fn cmd_init(args: InitArgs) -> Result<()> {
         r.backend,
         sys::human_duration(std::time::Duration::from_millis(r.elapsed_ms))
     );
+    match (&r.setup, &r.setup_skipped) {
+        (Some(setup), _) => println!("Setup: {setup}"),
+        (None, Some(skipped)) => println!("Setup: none. {}", ops::skipped_setup_hint(skipped)),
+        (None, None) => println!(
+            "Setup: none, so sessions have no installed dependencies (give one with --setup or in ocean-graft.toml)"
+        ),
+    }
     println!("Project: {}", r.project.display());
     println!("Next: ocean-graft new <name>");
     Ok(())
@@ -976,6 +1025,16 @@ fn session_command(
         .env("OCEAN_GRAFT_SESSION", name)
         .env("OCEAN_GRAFT_PORT", port.to_string())
         .env("OCEAN_GRAFT_PROJECT", project_dir);
+    // The Node version the repository pins, as setup used: dependencies
+    // installed under one Node (engine checks, native modules) can fail
+    // under another.
+    match config::path_with_pinned_node(path) {
+        Ok(Some((_, pinned))) => {
+            cmd.env("PATH", pinned);
+        }
+        Ok(None) => {}
+        Err(why) => ops::progress(why),
+    }
     if std::env::var_os("PORT").is_none() {
         cmd.env("PORT", port.to_string());
     }
@@ -1513,6 +1572,9 @@ fn cmd_gc(p: &mut Project) -> Result<()> {
                 }
             }
         }
+    }
+    for removed in spares::prune(p) {
+        println!("Removed {removed}");
     }
     // Temporary directories of sandboxed commands that did not clean up
     // (killed), named <session>-<pid>.

@@ -168,7 +168,7 @@ pub fn worktree_create(input: &Value) -> Result<PathBuf> {
 
 /// Run `ocean-graft <args>` detached (own session, no stdio, cwd /), for work a
 /// hook must not wait for. Best effort.
-fn spawn_detached(args: &[&std::ffi::OsStr]) {
+pub(crate) fn spawn_detached(args: &[&std::ffi::OsStr]) {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else {
         return;

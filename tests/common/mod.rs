@@ -109,6 +109,21 @@ pub fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+/// Whether a setup detected from a lockfile that installs into the tree
+/// (npm ci, pnpm install) runs for this project: only where clones are cheap
+/// (the overlay backend, APFS, reflinks). Elsewhere (Linux ext4 as a normal
+/// user, or OCEAN_GRAFT_TEST_FULL_COPIES) every session would copy it.
+pub fn detected_installs_run(env: &Env) -> bool {
+    let state = env.state();
+    if state["backend"] == "overlay" {
+        return true;
+    }
+    if std::env::var_os("OCEAN_GRAFT_TEST_FULL_COPIES").is_some() {
+        return false;
+    }
+    fs::read_to_string(env.project_dir().join(".reflink")).is_ok_and(|v| v.trim() == "yes")
+}
+
 pub fn read(path: impl AsRef<Path>) -> String {
     fs::read_to_string(path.as_ref())
         .unwrap_or_else(|e| panic!("reading {}: {e}", path.as_ref().display()))
@@ -166,6 +181,13 @@ impl Env {
             .env("OCEAN_GRAFT_HOME", self.home())
             .env_remove("OCEAN_GRAFT_PROJECT")
             .env_remove("CLAUDE_PROJECT_DIR")
+            // No background spare fillers outliving a test's directory, unless
+            // a test asks for them (or OCEAN_GRAFT_TEST_SPARES runs the whole
+            // suite with them).
+            .env(
+                "OCEAN_GRAFT_SPARES",
+                std::env::var("OCEAN_GRAFT_TEST_SPARES").unwrap_or_else(|_| "0".into()),
+            )
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
             .env("GIT_COMMITTER_NAME", "Test")

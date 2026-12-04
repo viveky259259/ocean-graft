@@ -251,6 +251,21 @@ fn fake_bins(env: &Env, bins: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     vec![("PATH", path)]
 }
 
+/// A detected install into the tree is reported either way: as the setup
+/// where clones are cheap, or as `setup_not_run` (with how to turn it on)
+/// where every session would copy it.
+fn assert_detected_install(env: &Env, st: &Value, cmd: &str) {
+    if detected_installs_run(env) {
+        assert_eq!(st["commands"]["setup"], cmd, "{st}");
+        assert!(st["commands"]["setup_not_run"].is_null(), "{st}");
+    } else {
+        assert!(st["commands"]["setup"].is_null(), "{st}");
+        assert_eq!(st["commands"]["setup_not_run"]["command"], cmd, "{st}");
+        let why = st["commands"]["setup_not_run"]["why"].as_str().unwrap();
+        assert!(why.contains("ocean-graft.toml"), "{st}");
+    }
+}
+
 fn lines(path: impl AsRef<Path>) -> usize {
     read(path).lines().count()
 }
@@ -400,9 +415,13 @@ fn package_lock_without_ocean_graft_toml_detects_npm_ci() {
     );
     let r = call_env(&env, &env.repo(), "fork", json!({}), &path_env).unwrap();
     let path = spath(&r);
-    assert_eq!(read(path.join("deps/npm-ran.txt")), "npm ci T=1\n");
     let st = status(&env);
-    assert_eq!(st["commands"]["setup"], "npm ci", "{st}");
+    assert_detected_install(&env, &st, "npm ci");
+    if detected_installs_run(&env) {
+        assert_eq!(read(path.join("deps/npm-ran.txt")), "npm ci T=1\n");
+    } else {
+        assert!(!path.join("deps").exists(), "npm ci must not run: {st}");
+    }
     assert!(st["commands"]["test"].is_null(), "no test script: {st}");
     let auto = if is_root() && cfg!(target_os = "linux") {
         "overlay"
@@ -439,12 +458,16 @@ fn pnpm_lockfile_wins_over_package_lock_and_package_json_scripts_are_detected() 
         ],
     );
     let r = call_env(&env, &env.repo(), "fork", json!({}), &path_env).unwrap();
-    assert_eq!(
-        read(spath(&r).join("deps/ran.txt")),
-        "pnpm install --frozen-lockfile\n"
-    );
     let st = status(&env);
-    assert_eq!(st["commands"]["setup"], "pnpm install --frozen-lockfile");
+    assert_detected_install(&env, &st, "pnpm install --frozen-lockfile");
+    if detected_installs_run(&env) {
+        assert_eq!(
+            read(spath(&r).join("deps/ran.txt")),
+            "pnpm install --frozen-lockfile\n"
+        );
+    } else {
+        assert!(!spath(&r).join("deps").exists(), "{st}");
+    }
     assert_eq!(st["commands"]["test"], "pnpm test");
     assert_eq!(st["commands"]["preview"], "pnpm dev");
 }
@@ -487,8 +510,13 @@ fn partial_toml_keeps_detection_for_the_keys_it_leaves_out() {
     );
     let r = call_env(&env, &env.repo(), "fork", json!({}), &path_env).unwrap();
     assert_eq!(r["sessions"][0]["port"], env.port_base);
-    assert_eq!(read(spath(&r).join("deps/npm.txt")), "ci\n");
-    assert_eq!(status(&env)["commands"]["setup"], "npm ci");
+    let st = status(&env);
+    assert_detected_install(&env, &st, "npm ci");
+    if detected_installs_run(&env) {
+        assert_eq!(read(spath(&r).join("deps/npm.txt")), "ci\n");
+    } else {
+        assert!(!spath(&r).join("deps").exists(), "{st}");
+    }
 }
 
 #[test]

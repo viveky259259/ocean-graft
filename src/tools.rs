@@ -273,6 +273,14 @@ fn status(args: &Value) -> Result<Value> {
     let source_head = git::git_trim(&p.state.source, &["rev-parse", &p.state.branch]).ok();
     let latest = p.latest();
     let cfg = config::load(&p.state.source).unwrap_or_default();
+    // A detected install into the tree that the cheap-clone rule left out
+    // (see ops::init): name it, and how to run it anyway.
+    let setup_not_run = match (&p.state.setup, &cfg.setup) {
+        (None, Some(cmd)) if cfg.setup_needs_cheap_clones && !ops::checkpoints_are_cheap(&p) => {
+            json!({"command": cmd, "why": ops::skipped_setup_hint(cmd)})
+        }
+        _ => Value::Null,
+    };
     // One broken session must not hide the others.
     let mut sessions = Vec::new();
     let mut broken = 0;
@@ -312,7 +320,12 @@ fn status(args: &Value) -> Result<Value> {
             "commit": git::short(&latest.commit),
             "behind_source": source_head.as_deref().is_some_and(|h| h != latest.commit),
         },
-        "commands": {"setup": p.state.setup, "test": cfg.test, "preview": cfg.preview},
+        "commands": {
+            "setup": p.state.setup,
+            "setup_not_run": setup_not_run,
+            "test": cfg.test,
+            "preview": cfg.preview,
+        },
         "current_session": current,
         "sessions": sessions,
         "overlaps": overlaps,

@@ -16,6 +16,7 @@ use crate::project::{
 };
 use crate::queue;
 use crate::services;
+use crate::spares;
 use crate::sys;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
@@ -77,7 +78,18 @@ fn run_setup(dir: &Path, setup: &str, budget: Option<Instant>) -> Result<()> {
         Some(left) if left < full => (left, true),
         _ => (full, false),
     };
-    let mut child = Command::new("sh")
+    let mut cmd = Command::new("sh");
+    match config::path_with_pinned_node(dir) {
+        Ok(Some((version, path))) => {
+            progress(format!(
+                "setup uses Node {version}, the version the repository pins (from nvm)"
+            ));
+            cmd.env("PATH", path);
+        }
+        Ok(None) => {}
+        Err(why) => progress(why),
+    }
+    let mut child = cmd
         .arg("-c")
         .arg(setup)
         .current_dir(dir)
@@ -125,6 +137,10 @@ pub struct InitOptions {
     pub repo: PathBuf,
     pub branch: Option<String>,
     pub setup: Option<String>,
+    /// The setup was detected and installs into the tree
+    /// (`Config::setup_needs_cheap_clones`): it runs only where clones are
+    /// cheap, and is skipped (reported in InitReport) elsewhere.
+    pub setup_needs_cheap_clones: bool,
     pub setup_inputs: Vec<String>,
     pub copy: Vec<String>,
     pub backend: Option<Backend>,
@@ -141,6 +157,9 @@ pub struct InitReport {
     pub backend: &'static str,
     pub commit: String,
     pub setup: Option<String>,
+    /// A detected setup that was not run because clones are full copies
+    /// here (see `skipped_setup_hint`).
+    pub setup_skipped: Option<String>,
     pub template_bytes: u64,
     pub elapsed_ms: u64,
 }
@@ -210,6 +229,15 @@ fn init_lock_within(dir: &Path, deadline: Option<Instant>) -> Result<std::fs::Fi
     }
 }
 
+/// One line on a detected setup that was not run, and how to run it anyway.
+pub fn skipped_setup_hint(setup: &str) -> String {
+    format!(
+        "`{setup}` was detected but not run: clones are full copies on this filesystem, so every session would copy the dependencies; to install anyway, put setup = {setup:?} in {} (or run `ocean-graft init --setup {}`)",
+        config::FILE_NAME,
+        sys::shell_quote(setup)
+    )
+}
+
 pub fn init(o: InitOptions) -> Result<InitReport> {
     let start = Instant::now();
     let source = git::toplevel(&o.repo)?;
@@ -259,6 +287,14 @@ pub fn init(o: InitOptions) -> Result<InitReport> {
         std::fs::create_dir_all(dir.join(sub))?;
     }
     git::git(&dir, &["init", "--bare", "-q", "hub.git"])?;
+    // A detected install into the tree runs only where sessions share its
+    // blocks; elsewhere each session would carry a full copy of it.
+    let (setup, setup_skipped) = match o.setup {
+        Some(setup) if o.setup_needs_cheap_clones && !clones_are_cheap(backend, &dir) => {
+            (None, Some(setup))
+        }
+        setup => (setup, None),
+    };
 
     let rel = match backend {
         Backend::Overlay => "layers/g1",
@@ -347,7 +383,7 @@ pub fn init(o: InitOptions) -> Result<InitReport> {
             }
             sys::clone_tree(&from, &to)?;
         }
-        if let Some(setup) = &o.setup {
+        if let Some(setup) = &setup {
             run_setup(&template, setup, o.setup_deadline)?;
         }
         git::git(&template, &["status", "--porcelain"])?; // refresh the index's stat data
@@ -370,7 +406,7 @@ pub fn init(o: InitOptions) -> Result<InitReport> {
         source.clone(),
         branch.clone(),
         backend,
-        o.setup.clone(),
+        setup.clone(),
         setup_inputs,
         o.port_base,
     );
@@ -380,14 +416,18 @@ pub fn init(o: InitOptions) -> Result<InitReport> {
         created_at: sys::now(),
         layers: vec![rel.to_string()],
     });
-    Project::create(dir.clone(), state)?;
+    let created = Project::create(dir.clone(), state)?;
+    // So that the first sessions do not wait for a clone either.
+    spares::fill_in_background(&created);
+    drop(created);
     Ok(InitReport {
         project: dir,
         source,
         branch,
         backend: backend.name(),
         commit,
-        setup: o.setup,
+        setup,
+        setup_skipped,
         template_bytes: sys::disk_usage(&template),
         elapsed_ms: ms(start.elapsed()),
     })
@@ -420,6 +460,7 @@ pub fn ensure_project_within(repo: &Path, budget: Option<Duration>) -> Result<Pa
         source.display(),
         cfg.setup
             .as_deref()
+            .filter(|_| !cfg.setup_needs_cheap_clones)
             .map(|s| format!(" with `{s}`"))
             .unwrap_or_default()
     ));
@@ -427,13 +468,19 @@ pub fn ensure_project_within(repo: &Path, budget: Option<Duration>) -> Result<Pa
         repo: source.clone(),
         branch: None,
         setup: cfg.setup,
+        setup_needs_cheap_clones: cfg.setup_needs_cheap_clones,
         setup_inputs: cfg.setup_inputs,
         copy: cfg.copy,
         backend: cfg.backend,
         port_base: cfg.port_base.unwrap_or(4100),
         setup_deadline: deadline,
     }) {
-        Ok(_) => Ok(dir),
+        Ok(report) => {
+            if let Some(skipped) = &report.setup_skipped {
+                progress(skipped_setup_hint(skipped));
+            }
+            Ok(dir)
+        }
         // Lost a race with another agent's init: fine, use theirs.
         Err(err)
             if dir.join("state.json").exists() && err.downcast_ref::<OverBudget>().is_none() =>
@@ -700,7 +747,16 @@ pub fn refresh(dir: &Path, force: bool, limits: RefreshLimits) -> Result<Refresh
             } else {
                 cfg.setup_inputs
             };
-            (cfg.setup, inputs)
+            // The same rule as init: a detected install into the tree only
+            // where clones are cheap.
+            let setup = match cfg.setup {
+                Some(setup) if cfg.setup_needs_cheap_clones && !clones_are_cheap(backend, dir) => {
+                    progress(skipped_setup_hint(&setup));
+                    None
+                }
+                setup => setup,
+            };
+            (setup, inputs)
         } else {
             (old_setup.clone(), old_inputs.clone())
         };
@@ -767,6 +823,7 @@ pub fn refresh(dir: &Path, force: bool, limits: RefreshLimits) -> Result<Refresh
         layers,
     });
     p.save()?;
+    spares::fill_in_background(&p);
     Ok(RefreshReport {
         up_to_date: false,
         generation: id,
@@ -1030,6 +1087,11 @@ fn create(p: &mut Project, name: &str, unique: bool, origin: &Origin) -> Result<
                 let g = p.latest().clone();
                 let lowers = match p.state.backend {
                     Backend::Overlay => g.layers.clone(),
+                    // A spare made ahead of time is one rename; without one,
+                    // clone now (time grows with the number of files).
+                    Backend::Clone if spares::enabled(p) && spares::take(p, g.id, &path) => {
+                        Vec::new()
+                    }
                     Backend::Clone => {
                         let src = p.abs(&g.layers[0]);
                         copy_new_session(p, name, slow, Some(g.layers[0].clone()), || {
@@ -1148,6 +1210,9 @@ fn create(p: &mut Project, name: &str, unique: bool, origin: &Origin) -> Result<
     };
     p.state.sessions.insert(name.to_string(), session.clone());
     p.save()?;
+    if matches!(origin, Origin::Template) {
+        spares::fill_in_background(p);
+    }
     Ok(SessionInfo {
         name: name.to_string(),
         path,
@@ -1266,28 +1331,40 @@ pub struct CheckpointInfo {
 /// changes, and clones share blocks on APFS and on reflink filesystems.
 /// On other filesystems a clone-backend checkpoint is a full copy.
 pub fn checkpoints_are_cheap(p: &Project) -> bool {
-    match p.state.backend {
+    clones_are_cheap(p.state.backend, &p.dir)
+}
+
+/// Whether a session, checkpoint or spare of the project in `dir` costs
+/// little (see `checkpoints_are_cheap`); probed once, then remembered in
+/// `dir/.reflink`.
+pub fn clones_are_cheap(backend: Backend, dir: &Path) -> bool {
+    // Tests: behave as on a filesystem without clones (ext4, HFS+), where a
+    // Mac cannot otherwise go.
+    if backend == Backend::Clone && std::env::var_os("OCEAN_GRAFT_TEST_FULL_COPIES").is_some() {
+        return false;
+    }
+    match backend {
         Backend::Overlay => true,
         // APFS clones cost nothing; off APFS (HFS+, exFAT, a network home)
         // clone_tree falls back to a full copy. Probe once and remember.
         #[cfg(target_os = "macos")]
         Backend::Clone => {
-            let marker = p.dir.join(".reflink");
+            let marker = dir.join(".reflink");
             if let Ok(v) = std::fs::read_to_string(&marker) {
                 return v.trim() == "yes";
             }
-            let ok = sys::clones_supported(&p.dir);
+            let ok = sys::clones_supported(dir);
             let _ = std::fs::write(&marker, if ok { "yes\n" } else { "no\n" });
             ok
         }
         #[cfg(not(target_os = "macos"))]
         Backend::Clone => {
-            let marker = p.dir.join(".reflink");
+            let marker = dir.join(".reflink");
             if let Ok(v) = std::fs::read_to_string(&marker) {
                 return v.trim() == "yes";
             }
-            let a = p.dir.join(".reflink-probe-a");
-            let b = p.dir.join(".reflink-probe-b");
+            let a = dir.join(".reflink-probe-a");
+            let b = dir.join(".reflink-probe-b");
             let _ = std::fs::write(&a, b"probe");
             let _ = std::fs::remove_file(&b);
             let ok = Command::new("cp")

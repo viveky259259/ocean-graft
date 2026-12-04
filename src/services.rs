@@ -225,6 +225,17 @@ pub fn start(p: &Project, session: &Session, service: &mut Service) -> Result<()
     )?;
 
     let mut cmd = Command::new(&service.command[0]);
+    // The Node version the repository pins, as for setup, exec and run.
+    match crate::config::path_with_pinned_node(&path) {
+        Ok(Some((_, pinned))) => {
+            cmd.env("PATH", pinned);
+        }
+        Ok(None) => {}
+        Err(why) => {
+            writeln!(log, "--- ocean-graft: {why}")?;
+            crate::ops::progress(why);
+        }
+    }
     cmd.args(&service.command[1..])
         .current_dir(&path)
         .stdin(Stdio::null())

@@ -47,6 +47,11 @@ impl Env {
         cmd.current_dir(dir)
             .env("OCEAN_GRAFT_HOME", self.root.path().join("home"))
             .env_remove("OCEAN_GRAFT_PROJECT")
+            // As in tests/common: no background spare fillers unless asked.
+            .env(
+                "OCEAN_GRAFT_SPARES",
+                std::env::var("OCEAN_GRAFT_TEST_SPARES").unwrap_or_else(|_| "0".into()),
+            )
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
             .env("GIT_COMMITTER_NAME", "Test")
