@@ -391,10 +391,16 @@ const FULL_COPIES: (&str, &str) = ("OCEAN_GRAFT_TEST_FULL_COPIES", "1");
 #[test]
 fn a_detected_install_into_the_tree_runs_only_where_clones_are_cheap() {
     // Where clones are full copies: skipped, with the way to turn it on.
+    // Only the clone backend can make full copies (overlay sessions, the
+    // default as root on Linux, are always cheap), so pin it.
     let env = Env::new(6516);
     commit_files(&env, &[("package-lock.json", "{}")]);
     let path = stub_path(&env, &[("npm", "node_modules")]);
-    let out = run_with(&env, &[("PATH", &path), FULL_COPIES], &["init"]);
+    let out = run_with(
+        &env,
+        &[("PATH", &path), FULL_COPIES],
+        &["init", "--backend", "clone"],
+    );
     let text = stdout(&out);
     assert!(text.contains("Setup: none."), "{text}");
     assert!(text.contains("`npm ci` was detected but not run"), "{text}");
@@ -437,7 +443,15 @@ fn a_detected_install_into_the_tree_runs_only_where_clones_are_cheap() {
 #[test]
 fn first_use_through_mcp_follows_the_same_rule() {
     let env = Env::new(6520);
-    commit_files(&env, &[("package-lock.json", "{}")]);
+    // The clone backend (see above); ocean-graft.toml gives no setup, so the
+    // detected one applies.
+    commit_files(
+        &env,
+        &[
+            ("package-lock.json", "{}"),
+            ("ocean-graft.toml", "backend = \"clone\"\n"),
+        ],
+    );
     let path = stub_path(&env, &[("npm", "node_modules")]);
     let out = run_with(
         &env,
