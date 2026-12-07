@@ -1,6 +1,6 @@
 # ocean-graft release binaries; the plugin launcher verifies downloads against this file.
-version 0.2.1
-sha256 ocean-graft-darwin-arm64 6738c19563cd38aa011602578be3fad9d6ba9b25ef8bea18949650aa40d23205
-sha256 ocean-graft-darwin-x86_64 dd3da63c007b0e44e504b72ecc30a41edd8c897813d969dc2e2e8c5dbf3de2ee
-sha256 ocean-graft-linux-aarch64 a85f0e92eeb6242252f2dcf3a00c340e49357234049983b43b4f31b4d91ee661
-sha256 ocean-graft-linux-x86_64 ff8335af81a25e21febfee6e39044684a8a894b4eed0ef1d34f39ea5f743f6d6
+version 0.3.0
+sha256 ocean-graft-darwin-arm64 af5803201bb1e118974c1f33e49a701933112fee73a53397ca3456a9ed066127
+sha256 ocean-graft-darwin-x86_64 c5fd6c3db95f73e1ab517bd34f5d32076172284a5eb6976932ccec99e4761dbd
+sha256 ocean-graft-linux-aarch64 0809aec7694b6b002c909b3019cc421f340fa6731a59dd28e3c9b9784454f702
+sha256 ocean-graft-linux-x86_64 f5a864d2708ac56c129172b275f321500652fb922365534a0e0505f3520f89e0
